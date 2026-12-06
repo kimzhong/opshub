@@ -144,7 +144,7 @@ spec:
         - operator: Exists
       containers:
         - name: alloy
-          image: docker.io/grafana/alloy:latest
+          image: docker.io/grafana/alloy:v1.22.0
           args:
             - run
             - --server.http.listen-addr=0.0.0.0:12345
@@ -194,13 +194,30 @@ spec:
             path: /var/log
             type: Directory
 ---
+apiVersion: v1
+kind: Service
+metadata:
+  name: alloy
+  namespace: logging
+  labels:
+    app.kubernetes.io/name: alloy
+    app.kubernetes.io/component: agent
+spec:
+  selector:
+    app.kubernetes.io/name: alloy
+  ports:
+    - name: http-metrics
+      port: 12345
+      targetPort: http-metrics
+      protocol: TCP
+---
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:
   name: alloy
   namespace: monitoring
   labels:
-    release: kube-prometheus-stack
+    release: prometheus
 spec:
   namespaceSelector:
     matchNames:

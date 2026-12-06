@@ -1,0 +1,14 @@
+{
+  "name": "opshub-e2e",
+  "version": "1.0.0",
+  "description": "端到端测试工具：真实浏览器截图采集 + 故障注入与告警链路验收",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "capture": "powershell -NoProfile -ExecutionPolicy Bypass -File capture-screenshots.ps1"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "puppeteer-core": "^26.0.0"
+  }
+}

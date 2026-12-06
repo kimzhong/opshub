@@ -31,6 +31,10 @@ helm upgrade --install monitoring prometheus-community/kube-prometheus-stack \
   --set grafana.service.type=NodePort \
   --set grafana.service.nodePort=30300 \
   --set prometheus.prometheusSpec.retention=24h \
+  --set prometheus.prometheusSpec.serviceMonitorSelectorNilUsesHelmValues=false \
+  --set prometheus.prometheusSpec.ruleSelectorNilUsesHelmValues=false \
+  --set prometheus.prometheusSpec.serviceMonitorNamespaceSelector={} \
+  --set prometheus.prometheusSpec.ruleNamespaceSelector={} \
   --set prometheus.prometheusSpec.storageSpec.volumeClaimTemplate.spec.resources.requests.storage=10Gi \
   --set alertmanager.alertmanagerSpec.storage.volumeClaimTemplate.spec.resources.requests.storage=10Gi \
   --set alertmanager.alertmanagerSpec.replicas=2 \

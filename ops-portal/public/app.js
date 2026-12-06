@@ -181,7 +181,7 @@ function goto(page) {
     // 进入日志页时自动跑一次默认查询（输入框本身就有预置 LogQL），
     // 否则直接打开这一页只能看到一个空壳
     logs:      () => { if (!store.lokiAutoRun) { store.lokiAutoRun = true; queryLoki(); } },
-    alerts:    () => {},
+    alerts:    () => { renderAlerts(); },
     terminal:  loadTerminalForm,
     links:     renderLinks,
     tools:     renderLinks,

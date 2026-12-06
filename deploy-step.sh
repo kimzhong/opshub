@@ -28,6 +28,10 @@ case "$STEP" in
       --set grafana.service.type=NodePort \
       --set grafana.service.nodePort=30300 \
       --set prometheus.prometheusSpec.retention=12h \
+      --set prometheus.prometheusSpec.serviceMonitorSelectorNilUsesHelmValues=false \
+      --set prometheus.prometheusSpec.ruleSelectorNilUsesHelmValues=false \
+      --set prometheus.prometheusSpec.serviceMonitorNamespaceSelector={} \
+      --set prometheus.prometheusSpec.ruleNamespaceSelector={} \
       --set prometheus.prometheusSpec.storageSpec.volumeClaimTemplate.spec.resources.requests.storage=5Gi \
       --set alertmanager.alertmanagerSpec.storage.volumeClaimTemplate.spec.resources.requests.storage=5Gi \
       --timeout 240s 2>&1 | tail -8

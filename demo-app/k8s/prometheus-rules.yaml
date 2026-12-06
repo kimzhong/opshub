@@ -4,8 +4,11 @@ metadata:
   name: demo-app-alerts
   namespace: demo-app
   labels:
-    prometheus: k8s
-    role: alert-rules
+    # 选中规则靠 Prometheus CR 的 ruleSelector。当前集群的 ruleSelector 已放宽为 {}
+    # （见 deploy-ops-mgmt.sh 的 serviceMonitorSelectorNilUsesHelmValues=false），
+    # 这里保留 release 标签只是为了让「按标签选中」的老部署方式也能工作。
+    release: prometheus
+    app.kubernetes.io/name: demo-app
 spec:
   groups:
     - name: demo-app
