@@ -18,6 +18,7 @@ import { CONFIG, CLUSTER_LIST } from './config.js';
 import { match, listRoutes } from './routes.js';
 import * as alerts from './alerts.js';
 import { attachTerminal, destroyAll } from './terminal.js';
+import { requireAuth, corsHeaders, TOKEN_IS_GENERATED } from './auth.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
@@ -96,19 +97,15 @@ async function readBody(req) {
    请求处理
 ──────────────────────────────────────────────── */
 
-const CORS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, X-Webhook-Secret, Authorization',
-  'Access-Control-Max-Age': '86400',
-};
-
 async function handle(req, res) {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const pathname = url.pathname.replace(/\/+$/, '') || '/';
 
+  // CORS 响应头：收敛到白名单，不再返回 `Access-Control-Allow-Origin: *`
+  const cors = corsHeaders(req);
+
   if (req.method === 'OPTIONS') {
-    res.writeHead(204, CORS).end();
+    res.writeHead(204, cors).end();
     return;
   }
 
@@ -119,9 +116,14 @@ async function handle(req, res) {
     return;
   }
 
+  // 鉴权：/api/* 与 /health 需要 Bearer Token
+  if (!requireAuth(req, res, url)) {
+    return;
+  }
+
   const hit = match(req.method, pathname);
   if (!hit) {
-    res.writeHead(404, { ...CORS, 'Content-Type': 'application/json' })
+    res.writeHead(404, { ...cors, 'Content-Type': 'application/json' })
        .end(JSON.stringify({ error: 'not found', path: pathname }));
     return;
   }
@@ -137,13 +139,19 @@ async function handle(req, res) {
       headers: new Headers(req.headers),
     });
     const { status = 200, data } = result || {};
-    res.writeHead(status, { ...CORS, 'Content-Type': 'application/json' })
+    res.writeHead(status, { ...cors, 'Content-Type': 'application/json' })
        .end(JSON.stringify(data));
     const dt = Date.now() - t0;
     if (dt > 1000) console.log(`[slow] ${req.method} ${pathname} ${dt}ms`);
   } catch (e) {
-    console.error(`[error] ${req.method} ${pathname}:`, e.message);
-    res.writeHead(500, { ...CORS, 'Content-Type': 'application/json' })
+    // 输入校验失败 → 400（客户端错误）；其余 → 500（服务端错误）
+    const status = e.status === 400 ? 400 : 500;
+    if (status === 500) {
+      console.error(`[error] ${req.method} ${pathname}:`, e.message);
+    } else {
+      console.warn(`[reject] ${req.method} ${pathname}: ${e.message}`);
+    }
+    res.writeHead(status, { ...cors, 'Content-Type': 'application/json' })
        .end(JSON.stringify({ error: e.message }));
   }
 }
@@ -165,7 +173,7 @@ attachTerminal(server);
 // 告警轮询
 alerts.startAutoRefresh(30000);
 
-server.listen(CONFIG.httpPort, () => {
+server.listen(CONFIG.httpPort, CONFIG.host, () => {
   const routes = listRoutes();
   console.log('');
   console.log('╔══════════════════════════════════════════════════════╗');
@@ -173,9 +181,13 @@ server.listen(CONFIG.httpPort, () => {
   console.log('╚══════════════════════════════════════════════════════╝');
   console.log('');
   console.log(`  平台首页   http://localhost:${CONFIG.httpPort}/`);
-  console.log(`  健康检查   http://localhost:${CONFIG.httpPort}/health`);
+  console.log(`  健康检查   http://localhost:${CONFIG.httpPort}/health  （需鉴权）`);
   console.log(`  WebSocket  ws://localhost:${CONFIG.httpPort}/ws/term`);
   console.log(`  飞书 Webhook  POST http://localhost:${CONFIG.httpPort}/webhook/feishu`);
+  console.log('');
+  console.log(`  监听地址   ${CONFIG.host}${CONFIG.host === '127.0.0.1' ? '（仅本机）' : '（⚠ 已对外暴露）'}`);
+  console.log(`  跨源白名单 ${CONFIG.allowedOrigins.length ? CONFIG.allowedOrigins.join(', ') : '（无，不允许跨源）'}`);
+  console.log(`  交互终端   ${CONFIG.enableTerminal ? '⚠ 已启用（OPS_ENABLE_TERMINAL=1）' : '已禁用（默认）'}`);
   console.log('');
   console.log(`  WSL 发行版   ${CONFIG.wslDistro}`);
   console.log(`  目标集群     ${CLUSTER_LIST.map((c) => c.context).join(', ')}`);
@@ -183,6 +195,13 @@ server.listen(CONFIG.httpPort, () => {
   console.log(`  Loki         ${CONFIG.endpoints.loki}`);
   console.log('');
   console.log(`  已注册 ${routes.length} 条 API 路由`);
+  console.log('');
+  if (TOKEN_IS_GENERATED) {
+    console.log('  ⚠ 未设置 OPS_TOKEN，本次运行使用随机 token（见下一行，重启即失效）：');
+    console.log(`     ${process.env.OPS_TOKEN || ''}`);
+  } else {
+    console.log('  鉴权 token  来自 OPS_TOKEN 环境变量');
+  }
   console.log('');
   console.log('  提示：告警/日志需要先 port-forward');
   console.log(`    wsl -d ${CONFIG.wslDistro} kubectl --context ${CONFIG.clusters.ops} -n monitoring \\`);

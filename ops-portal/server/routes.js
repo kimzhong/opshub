@@ -8,6 +8,11 @@ import { CONFIG, CLUSTER_LIST } from './config.js';
 import * as k8s from './k8s.js';
 import * as alerts from './alerts.js';
 import { execOnce, listSessions, destroySession } from './terminal.js';
+import { terminalEnabled, TERMINAL_DISABLED_MSG } from './auth.js';
+import {
+  assertContext, assertNamespace, assertAppName, assertResourceName,
+  assertResourceKind, assertInt,
+} from './validate.js';
 
 const routes = new Map();
 
@@ -91,11 +96,11 @@ route('GET', '/api/clusters', async () => {
 });
 
 route('GET', '/api/cluster/:context', async ({ params }) =>
-  json(await k8s.getClusterOverview(params.context))
+  json(await k8s.getClusterOverview(assertContext(params.context)))
 );
 
 route('GET', '/api/namespaces', async ({ query }) => {
-  const context = query.get('context') || CONFIG.clusters.ops;
+  const context = assertContext(query.get('context') || CONFIG.clusters.ops);
   const data = await k8s.getClusterOverview(context);
   return json({ context, namespaces: data.namespaces, namespaceStats: data.namespaceStats });
 });
@@ -105,33 +110,37 @@ route('GET', '/api/namespaces', async ({ query }) => {
 ══════════════════════════════════════════════ */
 
 route('GET', '/api/pods', async ({ query }) => {
-  const context = query.get('context') || CONFIG.clusters.ops;
-  const namespace = query.get('namespace') || 'default';
+  const context = assertContext(query.get('context') || CONFIG.clusters.ops);
+  const namespace = assertNamespace(query.get('namespace') || 'default');
   const pods = await k8s.listPods(context, namespace);
   return json({ context, namespace, count: pods.length, pods });
 });
 
 route('GET', '/api/pods/logs', async ({ query }) => {
-  const context = query.get('context') || CONFIG.clusters.ops;
-  const namespace = query.get('namespace') || 'default';
+  const context = assertContext(query.get('context') || CONFIG.clusters.ops);
+  const namespace = assertNamespace(query.get('namespace') || 'default');
   const pod = query.get('pod');
-  const tail = Number(query.get('tail') || 50);
+  const tail = assertInt(query.get('tail') || 50, 'tail', { min: 1, max: 10000 });
   if (!pod) return bad('pod 参数必填');
-  const r = await k8s.podLogs(context, namespace, pod, tail);
+  const r = await k8s.podLogs(context, namespace, assertResourceName(pod), tail);
   return json({ ok: r.ok, pod, namespace, output: r.output });
 });
 
 route('GET', '/api/pods/describe', async ({ query }) => {
-  const context = query.get('context') || CONFIG.clusters.ops;
-  const namespace = query.get('namespace') || 'default';
+  const context = assertContext(query.get('context') || CONFIG.clusters.ops);
+  const namespace = assertNamespace(query.get('namespace') || 'default');
   const pod = query.get('pod');
   if (!pod) return bad('pod 参数必填');
-  const r = await k8s.podDescribe(context, namespace, pod);
+  const r = await k8s.podDescribe(context, namespace, assertResourceName(pod));
   return json({ ok: r.ok, pod, namespace, output: r.output });
 });
 
 route('GET', '/api/pods/describe/:context/:namespace/:pod', async ({ params }) => {
-  const r = await k8s.podDescribe(params.context, params.namespace, params.pod);
+  const r = await k8s.podDescribe(
+    assertContext(params.context),
+    assertNamespace(params.namespace),
+    assertResourceName(params.pod)
+  );
   return json({ ok: r.ok, pod: params.pod, output: r.output });
 });
 
@@ -140,14 +149,14 @@ route('GET', '/api/pods/describe/:context/:namespace/:pod', async ({ params }) =
 ══════════════════════════════════════════════ */
 
 route('GET', '/api/hpa', async ({ query }) => {
-  const context = query.get('context') || CONFIG.clusters.ops;
-  const namespace = query.get('namespace') || 'demo-app';
+  const context = assertContext(query.get('context') || CONFIG.clusters.ops);
+  const namespace = assertNamespace(query.get('namespace') || 'demo-app');
   return json({ hpa: await k8s.listHpa(context, namespace) });
 });
 
 route('GET', '/api/services', async ({ query }) => {
-  const context = query.get('context') || CONFIG.clusters.ops;
-  const namespace = query.get('namespace') || 'default';
+  const context = assertContext(query.get('context') || CONFIG.clusters.ops);
+  const namespace = assertNamespace(query.get('namespace') || 'default');
   return json({ services: await k8s.listServices(context, namespace) });
 });
 
@@ -161,22 +170,27 @@ route('POST', '/api/rollout-restart', async ({ body }) => {
     name = 'demo-app',
   } = body;
 
-  const r = await k8s.rolloutRestart(context, namespace, resource, name);
+  const ctx = assertContext(context);
+  const ns = assertNamespace(namespace);
+  const kind = assertResourceKind(resource);
+  const target = assertResourceName(name);
+
+  const r = await k8s.rolloutRestart(ctx, ns, kind, target);
   alerts.pushEvent({
     action: 'rollout-restart',
-    target: `${namespace}/${resource}/${name}`,
+    target: `${ns}/${kind}/${target}`,
     ok: r.ok,
     message: r.message,
   });
 
   let status = null;
-  if (r.ok) status = await k8s.rolloutStatus(context, namespace, resource, name, 30);
+  if (r.ok) status = await k8s.rolloutStatus(ctx, ns, kind, target, 30);
 
   return json({
     ok: r.ok,
     message: r.message,
     rollout: status,
-    target: `${namespace}/${resource}/${name}`,
+    target: `${ns}/${kind}/${target}`,
   });
 });
 
@@ -188,12 +202,17 @@ route('POST', '/api/scale', async ({ body }) => {
     replicas = 3,
   } = body;
 
-  const r = await k8s.scaleDeployment(context, namespace, name, Number(replicas));
+  const ctx = assertContext(context);
+  const ns = assertNamespace(namespace);
+  const target = assertResourceName(name);
+  const count = assertInt(replicas, 'replicas', { min: 0, max: 50 });
+
+  const r = await k8s.scaleDeployment(ctx, ns, target, count);
   alerts.pushEvent({
     action: 'scale',
-    target: `${namespace}/deployment/${name}`,
+    target: `${ns}/deployment/${target}`,
     ok: r.ok,
-    message: `→ ${replicas} 副本: ${r.message}`,
+    message: `→ ${count} 副本: ${r.message}`,
   });
   return json(r);
 });
@@ -203,21 +222,24 @@ route('POST', '/api/scale', async ({ body }) => {
 ══════════════════════════════════════════════ */
 
 route('GET', '/api/argocd/apps', async ({ query }) => {
-  const context = query.get('context') || CONFIG.clusters.ops;
+  const context = assertContext(query.get('context') || CONFIG.clusters.ops);
   const apps = await k8s.listArgoApps(context);
   return json({ context, count: apps.length, apps });
 });
 
 route('POST', '/api/argocd/sync', async ({ body }) => {
   const { context = CONFIG.clusters.ops, app = 'demo-app' } = body;
-  const r = await k8s.syncArgoApp(context, app);
+  // 白名单校验 + execFile 参数数组，杜绝命令注入
+  const ctx = assertContext(context);
+  const appName = assertAppName(app);
+  const r = await k8s.syncArgoApp(ctx, appName);
   alerts.pushEvent({
     action: 'argocd-sync',
-    target: app,
+    target: appName,
     ok: r.ok,
     message: r.error || r.output,
   });
-  return json({ app, ...r });
+  return json({ app: appName, ...r });
 });
 
 /* ══════════════════════════════════════════════
@@ -269,6 +291,9 @@ route('GET', '/api/prom/query', async ({ query }) => {
 route('GET', '/api/terminal/sessions', async () => json({ sessions: listSessions() }));
 
 route('POST', '/api/terminal/exec', async ({ body }) => {
+  if (!terminalEnabled()) {
+    return { status: 403, data: { error: TERMINAL_DISABLED_MSG } };
+  }
   const { context = CONFIG.clusters.ops, namespace = 'default', args } = body;
   if (!Array.isArray(args) || !args.length) return bad('args 必填（数组）');
   const r = await execOnce(context, namespace, args);

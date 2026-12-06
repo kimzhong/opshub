@@ -11,6 +11,76 @@
 const API = '';   // 同源，留空即可
 
 /* ══════════════════════════════════════════════
+   0. 访问令牌
+   ─────────────────────────────────────────────────
+   后端自 2026-12-06 起要求 Bearer Token（修复 P0-1「全 API 无鉴权」）。
+   token 存在 sessionStorage 里，刷新页面不用重新输入；
+   换标签页/关浏览器即失效。
+══════════════════════════════════════════════ */
+
+const TOKEN_KEY = 'ops_token';
+
+function getToken() {
+  try { return sessionStorage.getItem(TOKEN_KEY) || ''; }
+  catch { return ''; }
+}
+
+function setToken(t) {
+  try {
+    if (t) sessionStorage.setItem(TOKEN_KEY, t);
+    else sessionStorage.removeItem(TOKEN_KEY);
+  } catch { /* 隐私模式下 sessionStorage 可能不可用 */ }
+}
+
+/* ══════════════════════════════════════════════
+   0.5 访问令牌输入
+══════════════════════════════════════════════ */
+
+/**
+ * 弹出令牌输入框。
+ * 后端要求 Bearer Token，首次访问 / 令牌失效时调用。
+ * 提交后回填 store 并重新拉数据。
+ */
+function promptToken() {
+  return new Promise((resolve) => {
+    const mask = $('#token-mask');
+    const input = $('#token-input');
+    const err = $('#token-error');
+    mask.classList.add('open');
+    err.textContent = '';
+    input.value = getToken();
+    setTimeout(() => input.focus(), 50);
+
+    const close = (val) => {
+      mask.classList.remove('open');
+      $('#token-submit').removeEventListener('click', onOk);
+      $('#token-cancel').removeEventListener('click', onCancel);
+      input.removeEventListener('keydown', onKey);
+      resolve(val);
+    };
+    const onOk = async () => {
+      const t = input.value.trim();
+      if (!t) { err.textContent = '请输入令牌'; return; }
+      setToken(t);
+      try {
+        await api.health();
+        close(t);
+        await boot();
+      } catch (e) {
+        setToken('');
+        err.textContent = e.message || '令牌无效';
+      }
+    };
+    const onCancel = () => close('');
+    const onKey = (e) => { if (e.key === 'Enter') onOk(); };
+
+    $('#token-submit').addEventListener('click', onOk);
+    $('#token-cancel').addEventListener('click', onCancel);
+    input.addEventListener('keydown', onKey);
+  });
+}
+
+/* ══════════════════════════════════════════════
    1. API 层
 ══════════════════════════════════════════════ */
 
@@ -18,11 +88,19 @@ async function req(path, opts = {}) {
   const url = `${API}${path}`;
   try {
     const res = await fetch(url, {
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(getToken() ? { Authorization: `Bearer ${getToken()}` } : {}),
+      },
       ...opts,
       body: opts.body ? JSON.stringify(opts.body) : undefined,
     });
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 401) {
+      const e = new Error(data.error || 'unauthorized');
+      e.status = 401;
+      throw e;
+    }
     if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
     return data;
   } catch (e) {
@@ -809,7 +887,9 @@ async function connectTerminal() {
   }
 
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  ws = new WebSocket(`${proto}://${location.host}/ws/term`);
+  // 浏览器端无法给 WebSocket 自定义请求头，约定用 ?token= 传（服务端在握手阶段校验）
+  const tok = getToken();
+  ws = new WebSocket(`${proto}://${location.host}/ws/term${tok ? `?token=${encodeURIComponent(tok)}` : ''}`);
 
   ws.onopen = () => {
     setTermStatus('connecting', '连接中');
@@ -1021,11 +1101,28 @@ async function checkHealth() {
     $('#banner-offline').classList.remove('active');
     $('#uptime-badge').classList.remove('hidden');
     return true;
-  } catch {
+  } catch (e) {
     store.online = false;
-    $('#proxy-badge').className = 'badge badge-err';
-    $('#proxy-text').textContent = '后端离线';
-    $('#banner-offline').classList.add('active');
+    // 401 = 后端在线但需要令牌；其它 = 后端真的没起
+    const needAuth = e.status === 401;
+    $('#proxy-badge').className = needAuth ? 'badge badge-warn' : 'badge badge-err';
+    $('#proxy-text').textContent = needAuth ? '需要令牌' : '后端离线';
+    const banner = $('#banner-offline');
+    if (needAuth) {
+      $('#banner-title').textContent = '需要访问令牌';
+      banner.querySelector('.notice-icon').textContent = '🔑';
+      $('#banner-hint').textContent =
+        '后端已启动，但接口需要 Bearer Token。请在下方输入令牌（见服务启动日志）。';
+      banner.querySelector('.notice').className = 'notice notice-warn mt16';
+    } else {
+      $('#banner-title').textContent = '后端服务未连接';
+      banner.querySelector('.notice-icon').textContent = '⚠️';
+      $('#banner-hint').innerHTML =
+        '请在终端运行：<code>cd C:\\Users\\kim\\kind-env\\ops-portal &amp;&amp; npm start</code>';
+      banner.querySelector('.notice').className = 'notice notice-err mt16';
+    }
+    banner.classList.add('active');
+    $('#uptime-badge').classList.add('hidden');
     return false;
   }
 }
@@ -1077,28 +1174,52 @@ async function init() {
   });
   $('#btn-auto').addEventListener('click', toggleAuto);
 
-  // 集群下拉
+  await boot();
+}
+
+/**
+ * 加载后端数据（需要有效 token）
+ * 令牌无效时弹输入框，输对后自动重新调用本函数。
+ */
+async function boot() {
   const ok = await checkHealth();
-  if (ok) {
-    store.config = await api.config();
-    store.selected.cluster = store.config.clusters[0]?.context;
-    store.selected.podsCluster = store.selected.cluster;
-    store.selected.gitopsCluster = store.selected.cluster;
-    store.selected.termCluster = store.selected.cluster;
-
-    const opts = store.config.clusters
-      .map((c) => `<option value="${esc(c.context)}">${esc(c.name)}</option>`).join('');
-    for (const id of ['cluster-select', 'pods-cluster', 'gitops-cluster', 'term-cluster']) {
-      $(`#${id}`).innerHTML = opts;
+  if (!ok) {
+    // 区分「后端没起」和「令牌不对」
+    if (getToken()) {
+      await promptToken();
+    } else {
+      await promptToken();
     }
-    $('#cluster-select').value = store.selected.clusterPage || store.selected.cluster;
-
-    // 命名空间下拉：先用配置，再用集群实际 namespaces
-    const nsOpts = store.config.namespaces
-      .map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
-    $('#pods-namespace').innerHTML = nsOpts;
-    $('#term-namespace').innerHTML = nsOpts;
+    return;
   }
+  store.config = await api.config();
+  store.selected.cluster = store.config.clusters[0]?.context;
+  store.selected.podsCluster = store.selected.cluster;
+  store.selected.gitopsCluster = store.selected.cluster;
+  store.selected.termCluster = store.selected.cluster;
+
+  const opts = store.config.clusters
+    .map((c) => `<option value="${esc(c.context)}">${esc(c.name)}</option>`).join('');
+  for (const id of ['cluster-select', 'pods-cluster', 'gitops-cluster', 'term-cluster']) {
+    $(`#${id}`).innerHTML = opts;
+  }
+  $('#cluster-select').value = store.selected.clusterPage || store.selected.cluster;
+
+  // 命名空间下拉：先用配置，再用集群实际 namespaces
+  const nsOpts = store.config.namespaces
+    .map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
+  $('#pods-namespace').innerHTML = nsOpts;
+  $('#term-namespace').innerHTML = nsOpts;
+
+  bindPageEvents();
+  await loadInitialPage();
+}
+
+/** 绑定页面级事件（每次 boot 只绑一次，这里做幂等保护） */
+let pageEventsBound = false;
+function bindPageEvents() {
+  if (pageEventsBound) return;
+  pageEventsBound = true;
 
   $('#cluster-select').addEventListener('change', (e) => {
     store.selected.clusterPage = e.target.value;
@@ -1174,24 +1295,25 @@ async function init() {
     const p = pageFromHash();
     if (p !== store.page) goto(p);
   });
+}
 
-  // 首次加载
-  if (ok) {
-    const initial = pageFromHash();
-    if (initial !== 'overview') {
-      // 非概览页：确保已有选中集群再跳转，避免 loadClusterPage 等数据时 ctx 为空
-      if (!store.selected.clusterPage) {
-        store.selected.clusterPage = store.config.clusters[0]?.context;
-        store.selected.podsCluster = store.selected.clusterPage;
-        store.selected.gitopsCluster = store.selected.clusterPage;
-        store.selected.termCluster = store.selected.clusterPage;
-      }
-      goto(initial);
-    } else {
-      await renderOverview();
+/** 首次加载当前页面（按 hash 决定进哪个页） */
+async function loadInitialPage() {
+  const pageFromHash = () => location.hash.replace('#', '') || 'overview';
+  const initial = pageFromHash();
+  if (initial !== 'overview') {
+    // 非概览页：确保已有选中集群再跳转，避免 loadClusterPage 等数据时 ctx 为空
+    if (!store.selected.clusterPage) {
+      store.selected.clusterPage = store.config.clusters[0]?.context;
+      store.selected.podsCluster = store.selected.clusterPage;
+      store.selected.gitopsCluster = store.selected.clusterPage;
+      store.selected.termCluster = store.selected.clusterPage;
     }
-    startAuto();
+    goto(initial);
+  } else {
+    await renderOverview();
   }
+  startAuto();
 }
 
 document.addEventListener('DOMContentLoaded', init);

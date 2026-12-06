@@ -7,6 +7,21 @@ export const CONFIG = {
   // WebSocket 终端端口
   wsPort: Number(process.env.OPS_WS_PORT || 8098),
 
+  // 监听地址：默认只绑 127.0.0.1，不暴露到局域网/公网。
+  // 需要对外提供服务时显式设置 OPS_HOST=0.0.0.0（务必同时配置 OPS_TOKEN）。
+  host: process.env.OPS_HOST || '127.0.0.1',
+
+  // 允许的跨源 Origin 白名单（逗号分隔）。默认空 = 不允许任何跨源调用。
+  // 同源访问（浏览器直接打开本服务）不受此限制。
+  allowedOrigins: (process.env.OPS_ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean),
+
+  // 交互式终端开关：等价于「在任意 Pod 里拿到 root shell」，默认关闭。
+  // 需要时用 OPS_ENABLE_TERMINAL=1 开启。
+  enableTerminal: process.env.OPS_ENABLE_TERMINAL === '1',
+
   // WSL 发行版名
   wslDistro: process.env.WSL_DISTRO || 'Ubuntu',
 

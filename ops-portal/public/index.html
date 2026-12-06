@@ -41,8 +41,8 @@
   <div class="notice notice-err mt16">
     <span class="notice-icon">⚠️</span>
     <div>
-      <strong>后端服务未连接</strong><br>
-      请在终端运行：<code>cd C:\Users\kim\kind-env\ops-portal &amp;&amp; npm start</code>
+      <strong id="banner-title">后端服务未连接</strong><br>
+      <span id="banner-hint">请在终端运行：<code>cd C:\Users\kim\kind-env\ops-portal &amp;&amp; npm start</code></span>
     </div>
   </div>
 </div>
@@ -484,6 +484,28 @@ route:
   </div>
   <div class="grid g3" id="links-grid"></div>
 </section>
+
+<!-- ═══════════════ 访问令牌输入（后端要求 Bearer Token） ═══════════════ -->
+<div class="modal-mask" id="token-mask">
+  <div class="modal" style="max-width:460px;">
+    <div class="modal-head">
+      <span id="token-title">需要访问令牌</span>
+    </div>
+    <div class="modal-body">
+      <p class="small dim mb12">
+        后端自 2026-12-06 起启用鉴权（修复「全 API 无鉴权且暴露交互式 shell」缺陷）。<br>
+        令牌来自服务启动时的 <code>OPS_TOKEN</code> 环境变量，或服务控制台打印的随机令牌。
+      </p>
+      <input id="token-input" type="password" autocomplete="off" spellcheck="false"
+             placeholder="粘贴访问令牌" style="width:100%;font-family:var(--mono);">
+      <div class="small" style="color:var(--red);min-height:18px;margin-top:8px;" id="token-error"></div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-sm" id="token-cancel">取消</button>
+      <button class="btn btn-sm btn-primary" id="token-submit">连接</button>
+    </div>
+  </div>
+</div>
 
 <!-- ═══════════════ Toast ═══════════════ -->
 <div id="toast-host"></div>

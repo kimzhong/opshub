@@ -11,6 +11,11 @@
 import { spawn } from 'node:child_process';
 import { WebSocketServer } from 'ws';
 import { CONFIG } from './config.js';
+import { verifyToken, terminalEnabled, TERMINAL_DISABLED_MSG } from './auth.js';
+import {
+  assertContext, assertNamespace, assertPodName, assertContainer,
+  assertKubectlArgs,
+} from './validate.js';
 
 const sessions = new Map();  // sessionId -> Session
 
@@ -28,14 +33,20 @@ let sessionSeq = 0;
 export function createSession({ context, namespace, pod, container, shell = '/bin/sh' }) {
   const id = `t${++sessionSeq}`;
 
+  // 终端是最高危能力：参数必须先过白名单
+  const ctx = assertContext(context);
+  const ns = assertNamespace(namespace);
+  const podName = assertPodName(pod);
+  const ctr = container ? assertContainer(container) : null;
+
   const args = [
     '-d', CONFIG.wslDistro, '--',
     'kubectl', 'exec', '-i',
-    '--context', context,
-    '-n', namespace,
-    pod,
+    '--context', ctx,
+    '-n', ns,
+    podName,
   ];
-  if (container) args.push('-c', container);
+  if (ctr) args.push('-c', ctr);
   args.push('--', shell);
 
   const child = spawn('wsl', args, {
@@ -45,10 +56,10 @@ export function createSession({ context, namespace, pod, container, shell = '/bi
 
   const session = {
     id,
-    context,
-    namespace,
-    pod,
-    container: container || null,
+    context: ctx,
+    namespace: ns,
+    pod: podName,
+    container: ctr,
     child,
     createdAt: Date.now(),
     subscribers: new Set(),
@@ -147,11 +158,18 @@ function broadcast(session, msg) {
 /**
  * 不开 WebSocket，直接执行一条 kubectl 命令并返回完整输出。
  * 适合 "点一下按钮看结果" 这种场景，比终端更稳。
+ *
+ * 安全：args 是完整 kubectl 参数，先过白名单（只允许只读子命令、
+ * 禁止 '--' 与 shell 元字符），context/namespace 也过白名单。
  */
 export async function execOnce(context, namespace, args, { timeout = 30000 } = {}) {
+  const ctx = assertContext(context);
+  const ns = assertNamespace(namespace);
+  const safeArgs = assertKubectlArgs(args);
+
   const full = [
     '-d', CONFIG.wslDistro, '--',
-    'kubectl', ...args, '--context', context, '-n', namespace,
+    'kubectl', ...safeArgs, '--context', ctx, '-n', ns,
   ];
   return new Promise((resolve) => {
     const child = spawn('wsl', full, { stdio: ['ignore', 'pipe', 'pipe'] });
@@ -183,9 +201,34 @@ export async function execOnce(context, namespace, args, { timeout = 30000 } = {
  * 在给定 HTTP server 上挂载 /ws/term
  * 前端连上后发 {type:'create', context, namespace, pod, container}
  * 服务端创建 session 并回 sessionId，之后即可收发 {type:'input', data}
+ *
+ * 安全：WebSocket 握手也必须鉴权（浏览器端无法自定义请求头，
+ * 约定用 ?token=<token> 查询参数，服务端在 upgrade 阶段校验）。
+ * 终端能力另受 OPS_ENABLE_TERMINAL 开关控制。
  */
 export function attachTerminal(server) {
-  const wss = new WebSocketServer({ server, path: '/ws/term' });
+  const wss = new WebSocketServer({
+    server,
+    path: '/ws/term',
+    verifyClient: ({ req }, done) => {
+      if (!terminalEnabled()) {
+        done(false, 403, 'terminal disabled');
+        return;
+      }
+      let token = null;
+      try {
+        token = new URL(req.url, 'http://localhost').searchParams.get('token');
+      } catch { /* noop */ }
+      if (!token && req.headers['x-ops-token']) {
+        token = String(req.headers['x-ops-token']);
+      }
+      if (!verifyToken(token)) {
+        done(false, 401, 'unauthorized');
+        return;
+      }
+      done(true);
+    },
+  });
 
   wss.on('connection', (ws) => {
     console.log('[ws] 客户端已连接');
@@ -204,61 +247,66 @@ export function attachTerminal(server) {
       try { msg = JSON.parse(raw.toString()); }
       catch { return safeSend({ type: 'error', data: 'invalid JSON' }); }
 
-      switch (msg.type) {
-        case 'create': {
-          const { context, namespace, pod, container } = msg;
-          if (!context || !namespace || !pod) {
-            return safeSend({ type: 'error', data: 'context / namespace / pod 必填' });
+      try {
+        switch (msg.type) {
+          case 'create': {
+            const { context, namespace, pod, container } = msg;
+            if (!context || !namespace || !pod) {
+              return safeSend({ type: 'error', data: 'context / namespace / pod 必填' });
+            }
+            // 每次只保留一个终端，旧的关掉
+            if (boundSession) destroySession(boundSession);
+            const s = createSession({ context, namespace, pod, container });
+            boundSession = s.id;
+            s.subscribers.add(ws);
+            safeSend({
+              type: 'ready',
+              sessionId: s.id,
+              data: `connected to ${namespace}/${pod}`,
+            });
+            break;
           }
-          // 每次只保留一个终端，旧的关掉
-          if (boundSession) destroySession(boundSession);
-          const s = createSession({ context, namespace, pod, container });
-          boundSession = s.id;
-          s.subscribers.add(ws);
-          safeSend({
-            type: 'ready',
-            sessionId: s.id,
-            data: `connected to ${namespace}/${pod}`,
-          });
-          break;
-        }
 
-        case 'input': {
-          if (!boundSession) return safeSend({ type: 'error', data: 'no active session' });
-          const r = writeToSession(boundSession, msg.data ?? '');
-          if (!r.ok) safeSend({ type: 'error', data: r.error });
-          break;
-        }
-
-        case 'run': {
-          // 一次性执行，不进入交互模式
-          const { context, namespace, args } = msg;
-          if (!context || !namespace || !Array.isArray(args)) {
-            return safeSend({ type: 'error', data: 'context / namespace / args 必填' });
+          case 'input': {
+            if (!boundSession) return safeSend({ type: 'error', data: 'no active session' });
+            const r = writeToSession(boundSession, msg.data ?? '');
+            if (!r.ok) safeSend({ type: 'error', data: r.error });
+            break;
           }
-          safeSend({ type: 'running', data: `kubectl ${args.join(' ')}` });
-          const r = await execOnce(context, namespace, args);
-          safeSend({
-            type: 'result',
-            ok: r.ok,
-            data: r.stdout + (r.stderr ? `\n[stderr]\n${r.stderr}` : ''),
-          });
-          break;
+
+          case 'run': {
+            // 一次性执行，不进入交互模式
+            const { context, namespace, args } = msg;
+            if (!context || !namespace || !Array.isArray(args)) {
+              return safeSend({ type: 'error', data: 'context / namespace / args 必填' });
+            }
+            safeSend({ type: 'running', data: `kubectl ${args.join(' ')}` });
+            const r = await execOnce(context, namespace, args);
+            safeSend({
+              type: 'result',
+              ok: r.ok,
+              data: r.stdout + (r.stderr ? `\n[stderr]\n${r.stderr}` : ''),
+            });
+            break;
+          }
+
+          case 'close': {
+            if (boundSession) destroySession(boundSession);
+            boundSession = null;
+            safeSend({ type: 'closed' });
+            break;
+          }
+
+          case 'ping':
+            safeSend({ type: 'pong', t: Date.now() });
+            break;
+
+          default:
+            safeSend({ type: 'error', data: `unknown message type: ${msg.type}` });
         }
-
-        case 'close': {
-          if (boundSession) destroySession(boundSession);
-          boundSession = null;
-          safeSend({ type: 'closed' });
-          break;
-        }
-
-        case 'ping':
-          safeSend({ type: 'pong', t: Date.now() });
-          break;
-
-        default:
-          safeSend({ type: 'error', data: `unknown message type: ${msg.type}` });
+      } catch (e) {
+        // 参数校验失败等，统一回报错误而不是让连接崩掉
+        safeSend({ type: 'error', data: e.message });
       }
     });
 
