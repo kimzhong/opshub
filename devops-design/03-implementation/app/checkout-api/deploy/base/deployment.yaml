@@ -20,22 +20,7 @@ metadata:
   namespace: app-checkout
   labels:
     app.kubernetes.io/name: checkout-api
----
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: checkout-api-config
-  namespace: app-checkout
-data:
-  SERVICE_NAME: "checkout-api"
-  ENVIRONMENT: "dev"
-  # OTLP endpoint 指向 ops-mgmt 的 OTel Collector
-  OTEL_EXPORTER_OTLP_ENDPOINT: "otel-collector.observability.svc.cluster.local:4317"
-  OTEL_EXPORTER_OTLP_INSECURE: "true"
-  OTEL_TRACES_SAMPLER_ARG: "1.0"
-  # 默认 0% 错误率，可通过 Kustomize overlay 调整
-  FAILURE_RATE: "0.0"
-  LATENCY_MS: "0"
+
 ---
 apiVersion: apps/v1
 kind: Deployment

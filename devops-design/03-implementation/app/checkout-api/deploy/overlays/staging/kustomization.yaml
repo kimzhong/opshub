@@ -4,19 +4,23 @@
 # - 长延迟（演示 latency SLO 告警）
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
+
+# 目标命名空间。base 里的 Namespace / SA / Deployment / Service / HPA /
+# NetworkPolicy 都写在 app-checkout，这里统一改写（原来的写法在文件里
+# 出现了两次重复的 namespace: 键）。
 namespace: app-checkout-staging
 
 resources:
   - ../../base
 
-# 改 namespace
-namespace: app-checkout-staging
-
+# 镜像 tag 覆盖（CI 阶段会替换为真实 tag）
+# name 必须与 base 里的完整镜像名一致，否则匹配不上、覆盖静默失效
 images:
-  - name: checkout-api
+  - name: harbor.ops.internal/app/checkout-api
     newName: harbor.ops.internal/app/checkout-api
     newTag: v0.1.0
 
+# ConfigMap 增量覆盖（base 用 configMapGenerator 生成，这里 behavior: merge）
 configMapGenerator:
   - name: checkout-api-config
     behavior: merge
@@ -26,6 +30,7 @@ configMapGenerator:
       - LATENCY_MS=100
       - OTEL_TRACES_SAMPLER_ARG=1.0  # staging 100% 采样
 
+# 副本数
 replicas:
   - name: checkout-api
     count: 1
@@ -46,6 +51,17 @@ patches:
           limits:
             cpu: 200m
             memory: 256Mi
+  # HPA 的 minReplicas（base 为 3）必须与上面的 replicas 对齐，
+  # 否则 HPA 会立刻把副本数拉回 3，staging 的 1 副本设置形同虚设
+  - target:
+      group: autoscaling
+      version: v2
+      kind: HorizontalPodAutoscaler
+      name: checkout-api
+    patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 1
 
 labels:
   - includeSelectors: true

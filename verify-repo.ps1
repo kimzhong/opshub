@@ -120,16 +120,42 @@ if (-not $kubectlExe) {
         'devops-design/03-implementation/app/checkout-api/deploy/overlays/prod'
     )
     $fails = @()
+    $built = @()
     foreach ($o in $ovls) {
+        $ovlName = $o.Split('/')[-1]
         $full = Join-Path $RepoRoot ($o -replace '/','\')
-        if (-not (Test-Path $full)) { $fails += "$o : 目录不存在"; continue }
+        if (-not (Test-Path $full)) { $fails += "$ovlName : 目录不存在"; continue }
         $out = & $kubectlExe kustomize $full 2>&1 | Out-String
         if ($LASTEXITCODE -ne 0) {
             $first = ($out.Trim() -split "`n" | Where-Object { $_.Trim() } | Select-Object -First 1)
-            $fails += ($o.Split('/')[-1] + ': ' + $first.Trim())
+            $fails += ($ovlName + ': ' + $first.Trim())
+            continue
+        }
+        $built += $ovlName
+        # 渲染断言 1：ConfigMap 名不能带 kustomize 哈希后缀。
+        # Deployment 通过 envFrom.configMapRef 引用 checkout-api-config，
+        # 生成器一旦追加哈希，引用的名字就对不上，容器会直接启动失败。
+        if ($out -match 'name:[ \t]*checkout-api-config-[0-9a-z]{5,}') {
+            $fails += ($ovlName + ': ConfigMap 带哈希后缀，envFrom.configMapRef 会失效')
+        }
+        # 渲染断言 2：HPA 的 minReplicas 必须与 Deployment 的 replicas 一致。
+        # Deployment.spec.replicas 在 HPA 存在时会被忽略，实际副本数由 HPA 决定。
+        $depReplicas = $null
+        $hpaMin = $null
+        # 注意：Windows 上 kubectl 输出的 YAML 是 CRLF，行尾锚点前必须允许 \r
+        foreach ($doc in ($out -split '(?m)^---[ \t]*\r?$')) {
+            if ($doc -match '(?m)^kind:[ \t]*Deployment[ \t]*\r?$') {
+                if ($doc -match '(?m)^[ \t]*replicas:[ \t]*(\d+)') { $depReplicas = [int]$Matches[1] }
+            }
+            elseif ($doc -match '(?m)^kind:[ \t]*HorizontalPodAutoscaler[ \t]*\r?$') {
+                if ($doc -match '(?m)^[ \t]*minReplicas:[ \t]*(\d+)') { $hpaMin = [int]$Matches[1] }
+            }
+        }
+        if ($null -ne $depReplicas -and $null -ne $hpaMin -and $depReplicas -ne $hpaMin) {
+            $fails += ($ovlName + ": HPA minReplicas=$hpaMin 与 Deployment replicas=$depReplicas 不一致")
         }
     }
-    if ($fails.Count -eq 0) { Add-Result 'T2' 'Kustomize overlay 构建' 'PASS' '2/2 overlay 构建成功' }
+    if ($fails.Count -eq 0) { Add-Result 'T2' 'Kustomize overlay 构建' 'PASS' ("{0}/2 overlay 构建成功 + 渲染断言通过" -f $built.Count) }
     else { Add-Result 'T2' 'Kustomize overlay 构建' 'FAIL' ($fails -join ' | ') }
 }
 

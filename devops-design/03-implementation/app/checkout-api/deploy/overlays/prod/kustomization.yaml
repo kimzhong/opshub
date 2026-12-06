@@ -5,18 +5,20 @@
 # - 仅 prod environment
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
+
 namespace: app-checkout
 
 resources:
   - ../../base
 
 # 镜像 tag 覆盖（演示用，CI 阶段会替换为真实 tag）
+# name 必须与 base 里的完整镜像名一致，否则匹配不上、覆盖静默失效
 images:
-  - name: checkout-api
+  - name: harbor.ops.internal/app/checkout-api
     newName: harbor.ops.internal/app/checkout-api
     newTag: v0.1.0  # CI 替换
 
-# ConfigMap 覆盖
+# ConfigMap 增量覆盖（base 用 configMapGenerator 生成，这里 behavior: merge）
 configMapGenerator:
   - name: checkout-api-config
     behavior: merge
@@ -26,12 +28,11 @@ configMapGenerator:
       - LATENCY_MS=0
       - OTEL_TRACES_SAMPLER_ARG=0.1  # 生产 10% 采样
 
-# 副本数提升
+# 副本数
 replicas:
   - name: checkout-api
     count: 5
 
-# 资源限制提高
 patches:
   - target:
       group: apps
@@ -48,6 +49,18 @@ patches:
           limits:
             cpu: 1000m
             memory: 1Gi
+  # HPA 的 minReplicas 必须与上面的 replicas 对齐：
+  # Deployment 的 replicas 字段在 HPA 存在时会被忽略，
+  # 实际副本数由 HPA 的 [minReplicas, maxReplicas] 决定
+  - target:
+      group: autoscaling
+      version: v2
+      kind: HorizontalPodAutoscaler
+      name: checkout-api
+    patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 5
 
 # 公共 labels
 labels:

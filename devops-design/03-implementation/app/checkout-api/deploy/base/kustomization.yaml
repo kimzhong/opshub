@@ -1,0 +1,31 @@
+# checkout-api Kustomize base
+#
+# base 只描述「所有环境共有的资源」，差异（副本数 / 镜像 / 配置 / 环境标签）
+# 全部由 overlays/staging 与 overlays/prod 覆盖。
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - deployment.yaml
+
+# ConfigMap 由 configMapGenerator 生成，overlay 才能用 behavior: merge 增量覆盖。
+# 如果 base 里放的是静态 ConfigMap 资源，overlay 的 merge 行为无从挂载。
+#
+# disableNameSuffixHash: true 是必须的 —— Deployment 通过
+# envFrom.configMapRef 引用 checkout-api-config，生成器默认会追加内容哈希
+# （checkout-api-config-xxxxx），名字对不上 envFrom 就会失效。
+configMapGenerator:
+  - name: checkout-api-config
+    literals:
+      - SERVICE_NAME=checkout-api
+      - ENVIRONMENT=dev
+      # OTLP endpoint 指向 ops-mgmt 的 OTel Collector
+      - OTEL_EXPORTER_OTLP_ENDPOINT=otel-collector.observability.svc.cluster.local:4317
+      - OTEL_EXPORTER_OTLP_INSECURE=true
+      - OTEL_TRACES_SAMPLER_ARG=1.0
+      # 默认 0% 错误率、0 延迟，可通过 overlay 调整
+      - FAILURE_RATE=0.0
+      - LATENCY_MS=0
+
+generatorOptions:
+  disableNameSuffixHash: true
