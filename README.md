@@ -26,8 +26,10 @@ opshub/
 │   └── 05-本地实施问题与解决记录.md
 ├── kind-env/ops-portal/        # Python 版 Portal 原型（历史参考，非可部署内容）
 ├── 使用手册.md                 # 运维手册
-├── 可观测性与指标链路使用指南.md # 指标接入 / 验证 / 排障（Prometheus · ServiceMonitor · Adapter · HPA）
+├── 可观测性与指标链路使用指南.md # 指标接入 / 验证 / 排障 / 告警规则（Prometheus · ServiceMonitor · Adapter · HPA · PrometheusRule）
 ├── 故障场景与响应手册.md        # 故障演练与响应手册
+├── tools/verify/               # 仓库自检脚本（指标链路 / SLO 规则一致性）
+├── tools/e2e/                  # 端到端截图与故障注入脚本
 └── *.sh / *.ps1 / *.py        # 环境搭建、排障、文档生成脚本
 ```
 

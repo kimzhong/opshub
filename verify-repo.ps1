@@ -3,7 +3,7 @@
     OpsHub 仓库全面验证脚本（Windows / PowerShell 5.1 兼容）。
 
 .DESCRIPTION
-    对仓库做 13 项静态与构建验证，输出统一格式的结果表：
+    对仓库做 14 项静态与构建验证，输出统一格式的结果表：
       T1  Go 编译 / vet / gofmt
       T2  Kustomize overlay 构建
       T3  YAML 解析（含多文档）
@@ -17,6 +17,7 @@
       T11 旧历史残留（其它 refs 中仍可达的明文）
       T12 脚本编码（ps1 带 BOM / sh 不带 BOM）
       T13 指标链路一致性（NetworkPolicy 放行 / ServiceMonitor / adapter 规则）
+      T14 SLO 告警规则一致性（规则引用的指标/job 必须与应用源码对得上）
 
     退出码：0 = 全部通过（可含 WARN）；1 = 存在 FAIL。
 
@@ -425,6 +426,34 @@ if (-not $pythonExe) {
             }
         } else {
             Add-Result 'T13' '指标链路一致性' 'FAIL' (($bad -join ' | ') -replace '^FAIL\|','')
+        }
+    }
+}
+
+# ── T14 SLO 告警规则一致性 ───────────────────────────────────────────
+# 告警规则和「应用真实暴露的指标」分属不同文件，没有任何机制保证一致，
+# 结果就是规则全是死规则（P0-9）。见 tools/verify/check-slo-rules.py 的说明。
+if (-not $pythonExe) {
+    Add-Result 'T14' 'SLO 告警规则一致性' 'SKIP' '未找到 python'
+} else {
+    $sloChecker = Join-Path $RepoRoot 'tools\verify\check-slo-rules.py'
+    if (-not (Test-Path $sloChecker)) {
+        Add-Result 'T14' 'SLO 告警规则一致性' 'FAIL' '缺少 tools/verify/check-slo-rules.py'
+    } else {
+        $o2 = & $pythonExe $sloChecker $RepoRoot 2>&1 | Out-String
+        $rc2 = $LASTEXITCODE
+        $lines2 = @($o2 -split "`n" | Where-Object { $_.Trim() })
+        $bad2 = @($lines2 | Where-Object { $_ -like 'FAIL|*' })
+        $skip2 = @($lines2 | Where-Object { $_ -like 'SKIP|*' })
+        $sum2 = ($lines2 | Where-Object { $_ -like 'SUMMARY|*' } | Select-Object -First 1)
+        if ($rc2 -eq 0) {
+            if ($skip2.Count -gt 0) {
+                Add-Result 'T14' 'SLO 告警规则一致性' 'SKIP' (($skip2 -join ' | ') -replace '^SKIP\|','')
+            } else {
+                Add-Result 'T14' 'SLO 告警规则一致性' 'PASS' ("规则引用的指标/job 与应用源码一致（" + ($sum2 -replace '^SUMMARY\|','') + "）")
+            }
+        } else {
+            Add-Result 'T14' 'SLO 告警规则一致性' 'FAIL' (($bad2 -join ' | ') -replace '^FAIL\|','')
         }
     }
 }
