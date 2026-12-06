@@ -112,15 +112,21 @@ def render_metrics():
 
 
 class DemoHandler(BaseHTTPRequestHandler):
-    protocol_version = "HTTP/1.1"
+    # 注意：不要开 HTTP/1.1 keep-alive。
+    # 容器重启后 Pod IP 不变，kubelet 的探针客户端会复用「上一任容器」留下的失效连接，
+    # 请求写出去没人收，探针永远等不到响应头（Client.Timeout exceeded while awaiting headers），
+    # Pod 会卡在 CrashLoopBackOff —— 而 Prometheus 的抓取却正常，因为它是新建连接。
+    # 保持 HTTP/1.0 语义（响应完即关连接），与 v1.0.0 的行为一致。
 
     def _send(self, code, body, ctype="application/json"):
         raw = body.encode()
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Connection", "close")
         self.end_headers()
         self.wfile.write(raw)
+        self.close_connection = True
 
     def do_GET(self):
         global TOTAL_REQUESTS
