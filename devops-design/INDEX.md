@@ -8,15 +8,18 @@
 ## 顶层目录
 
 ```
-opshub-platform-design/
-├── 00-INDEX.md                  # 本文件
+devops-design/
+├── INDEX.md                     # 本文件
 ├── README.md                    # 项目总览（从这里开始）
 ├── 01-research/                 # 阶段 1：调研
 ├── 02-design/                   # 阶段 2：架构设计
 ├── 03-implementation/           # 阶段 3：实施代码
 ├── 04-封版报告.md                # 阶段 4：封版总结
-└── .archive/                    # 一次性临时产物归档
+└── 05-本地实施问题与解决记录.md     # 阶段 5：本地落地记录
 ```
+
+> 评审相关的文档在仓库根目录的 `docs/` 下：
+> [`docs/评审测试报告.md`](../docs/评审测试报告.md) · [`docs/评审问题清单.md`](../docs/评审问题清单.md)
 
 ---
 
@@ -70,11 +73,14 @@ opshub-platform-design/
 | 文件 | 用途 |
 |---|---|
 | `install-argocd.ps1` | 部署 ArgoCD + port-forward |
-| `projects/opshub.yaml` | AppProject（多集群隔离）|
+| `projects/platform.yaml` | AppProject（平台组件，多集群隔离） |
+| `projects/biz-app.yaml` | AppProject（业务应用） |
 | `apps/root-app.yaml` | App of Apps 入口 |
-| `apps/platform-applicationset.yaml` | 平台组件 ApplicationSet |
-| `apps/biz-applicationset.yaml` | 业务应用 ApplicationSet |
-| `clusters-secrets/README.md` | 多集群 secret 接入说明 |
+| `apps/platform-apps.yaml` | 平台组件 ApplicationSet（list generator） |
+| `apps/biz-cluster-apps.yaml` | 业务应用 ApplicationSet |
+
+> ⚠️ 本目录下的清单存在多处待修问题（仓库地址、valueFiles 路径、AppProject sourceRepos 等），
+> 详见 [`docs/评审问题清单.md`](../docs/评审问题清单.md) P0-7。
 
 ### 3.3 可观测（`observability/`）
 
@@ -91,9 +97,9 @@ opshub-platform-design/
 
 | 文件 | 用途 |
 |---|---|
-| `keycloak/realm-export.json` | Keycloak 域导出（用户/组/客户端）|
-| `dex/values.yaml` | Dex OIDC 代理配置 |
-| `k8s-apiserver/oidc-config.yaml` | K8s API Server OIDC 接入 |
+| `iam/keycloak/realm-k8s.json` | Keycloak 域导出（用户/组/客户端）|
+| `iam/dex/values.yaml` | Dex OIDC 代理配置 |
+| `iam/dex/k8s-apiserver-config.yaml` | K8s API Server OIDC 接入 |
 
 ### 3.5 镜像供应链（`registry/`）
 
@@ -116,18 +122,21 @@ opshub-platform-design/
 | 文件 | 用途 |
 |---|---|
 | `chaos-mesh/values.yaml` | Chaos Mesh Helm 配置 |
-| `experiments/podchaos.yaml` | Pod 失败实验 |
-| `experiments/networkchaos.yaml` | 网络分区实验 |
+| `experiments/pod-kill.yaml` | Pod 失败实验 |
+| `experiments/network-latency.yaml` | 网络分区实验 |
 
 ### 3.8 示范应用（`app/checkout-api/`）
 
 | 路径 | 内容 |
 |---|---|
 | `cmd/main.go` | Go HTTP 服务 + OTel 埋点 |
-| `internal/handler/` | checkout / payment / refund API |
-| `internal/telemetry/` | OTel tracer / meter 配置 |
-| `deploy/base/` | Deployment + Service + ConfigMap |
+| `internal/handlers/` | checkout API handler |
+| `internal/observability/` | OTel tracer / meter 配置 |
+| `deploy/base/` | Deployment + Service + ConfigMap + HPA + NetworkPolicy |
 | `deploy/overlays/{staging,prod}/` | Kustomize 环境差异化（副本数/资源/故障注入 env）|
+
+> ⚠️ `deploy/base/` 缺 `kustomization.yaml`，两个 overlay 目前构建失败，
+> 详见 [`docs/评审问题清单.md`](../docs/评审问题清单.md) P0-3。
 
 ### 3.9 IaC（`iac/`）
 
@@ -183,9 +192,11 @@ iac/
 
 - 阶段 1：1 份调研（11 域）
 - 阶段 2：4 份架构（72KB，11 个 ADR）
-- 阶段 3：80+ 实施文件 + 9 个 PS1 + 7 个 IaC + 1 个 Go 应用
+- 阶段 3：63 个实施文件 + 9 个 PS1 + 7 个 IaC + 1 个 Go 应用
 - 飞书：8 份文档 + 9 张画板
-- 验证：YAML 30/30 + Go 1/1 + PS1 9/9 + Mermaid 9/9
+- 验证（2026-12-06 复测）：YAML 68/68 + JSON 6/6 + Go build/vet/gofmt 通过 + PS1 18/18 + Bash 43/43 + Node 8/8 + Python 13/13 + Terraform 变量 0 重复 + 凭据扫描 0 命中
+- 未通过项与全部遗留问题（26 项）：[`docs/评审问题清单.md`](../docs/评审问题清单.md)
+- 运行时验证（集群 / Helm / ArgoCD 实际同步）本轮未做，原因见 [`docs/评审测试报告.md`](../docs/评审测试报告.md) §6
 
 ---
 

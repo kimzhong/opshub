@@ -472,6 +472,7 @@ wsl -d Ubuntu kubectl --context kind-ops-mgmt -n argocd port-forward svc/argocd-
 wsl -d Ubuntu helm list -A
 wsl -d Ubuntu kubectl top nodes
 wsl -d Ubuntu kubectl --context kind-ops-mgmt top pod -n demo-app</code></pre>
+"""
 
 html += """
 <table>

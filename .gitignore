@@ -24,3 +24,8 @@ npm-debug.log*
 *.temp
 *.bak
 fetched.md
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/

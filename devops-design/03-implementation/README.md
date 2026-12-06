@@ -49,7 +49,8 @@ helm install kube-prometheus-stack prometheus-community/kube-prometheus-stack `
 # 其他组件参考 docs/部署与运维手册.md
 
 # 5. 部署示范应用
-kubectl apply -f app\checkout-api\deploy\overlays\staging\ -n app-checkout-staging
+kubectl create namespace app-checkout-staging
+kubectl apply -k app\checkout-api\deploy\overlays\staging\
 
 # 6. 触发故障演练
 .\scripts\inject-slo-burn.ps1
@@ -59,10 +60,10 @@ kubectl apply -f app\checkout-api\deploy\overlays\staging\ -n app-checkout-stagi
 
 | 模块 | 关键文件 | 验证方式 |
 |---|---|---|
-| **kind 多集群** | `kind/clusters/*.yaml` + `kind/create-clusters.ps1` | `kubectl get nodes --context ops-mgmt` |
+| **kind 多集群** | `kind/clusters/*.yaml` + `kind/create-clusters.ps1` | `kubectl get nodes --context kind-ops-mgmt` |
 | **ArgoCD** | `argocd/install-argocd.ps1` + `argocd/apps/*.yaml` | https://localhost:30443 |
 | **可观测** | `observability/{prometheus,loki,tempo,mimir,otel-collector,alertmanager}/` | `kubectl get pods -n monitoring` |
-| **IAM** | `iam/keycloak/realm.json` + `iam/dex/values.yaml` | `kubectl get keycloakrealm` |
+| **IAM** | `iam/keycloak/realm-k8s.json` + `iam/dex/values.yaml` | `kubectl get keycloakrealm` |
 | **镜像供应链** | `registry/{harbor,cosign,kyverno}/` | `cosign verify <image>` |
 | **灾备** | `backup/velero/{values,schedules}*.yaml` | `velero backup get` |
 | **混沌** | `chaos/chaos-mesh/values.yaml` + `chaos/experiments/*.yaml` | `kubectl get podchaos` |
@@ -87,9 +88,15 @@ kubectl apply -f app\checkout-api\deploy\overlays\staging\ -n app-checkout-stagi
 | `scripts/dr-drill/monthly-dr-drill.ps1` | 月度 DR 演练剧本 + 报告 |
 | `scripts/onboarding/onboard-new-cluster.ps1` | 新集群接入 helper |
 
-全部 9 个脚本已经过 PS5.1 AST 解析器严格验证通过（0 errors）。
+全部 9 个脚本已经过 PS5.1 AST 解析器严格验证通过（0 errors）。2026-12-06 复测覆盖全仓库 18 个 `.ps1`，18/18 通过。
 
 ## IaC 资产
+
+> ⚠️ Terraform 侧已于 2026-12-06 修复 `main.tf` 与 `variables.tf` 的 4 个重复 `variable` 声明
+> （原会导致 `terraform init` 报 Duplicate variable declaration）。
+> 但 `cluster_version` / `business_cluster_name*` / `dr_region` / `domain_name` /
+> `keycloak_admin_password` 这 6 个变量声明后从未被引用，且本机未安装 terraform，
+> 跑不了 `terraform validate` —— 详见 [`docs/评审问题清单.md`](../../docs/评审问题清单.md) P1-8。
 
 | 文件 | 用途 |
 |---|---|
