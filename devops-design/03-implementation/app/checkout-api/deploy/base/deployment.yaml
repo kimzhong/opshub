@@ -219,10 +219,25 @@ spec:
       ports:
         - port: 8080
           protocol: TCP
+    # Prometheus 抓取 9090。
+    # 只写 podSelector 会把来源限制在 app-checkout 自身命名空间，
+    # 而 kube-prometheus-stack 的 Prometheus 跑在 monitoring 命名空间，
+    # 抓取请求会被上面的 default-deny 挡掉 —— 指标永远拿不到。
+    #
+    # 这里刻意只用 namespaceSelector、不加 podSelector：
+    #   overlay 的 labels 转换器带 includeSelectors: true，会把 overlay 的
+    #   environment/tier 等标签注入到 spec.ingress[].from[].podSelector 里
+    #   （kustomize v5.5.0 的 labels 转换器默认 fieldSpecs 覆盖该路径，
+    #   且 fields 只能追加、不能替换默认值，无法豁免）。
+    #   那个 podSelector 指向的是**另一个命名空间**的 Prometheus Pod，
+    #   带上 environment=prod 之后永远匹配不上，抓取会被静默挡掉。
+    #   namespaceSelector 不在该 fieldSpecs 列表里，不会被污染。
+    #   monitoring 是平台专用的监控命名空间（Prometheus / Alertmanager /
+    #   Grafana / adapter / exporter），整体信任即可。
     - from:
-        - podSelector:
+        - namespaceSelector:
             matchLabels:
-              app.kubernetes.io/name: prometheus
+              kubernetes.io/metadata.name: monitoring
       ports:
         - port: 9090
           protocol: TCP

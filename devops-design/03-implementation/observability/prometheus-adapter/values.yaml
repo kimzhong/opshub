@@ -1,0 +1,65 @@
+# prometheus-adapter Helm values
+#
+# 为什么是独立 release，而不是塞进 kube-prometheus-stack：
+#   kube-prometheus-stack 从 v57.0.0 起移除了 prometheus-adapter 子 chart，
+#   本仓库用的 91.7.0 的 Chart.yaml dependencies 里已经没有它。
+#   custom.metrics.k8s.io API 只能由独立的 prometheus-adapter 提供，
+#   否则 HPA 里 type: Pods 的自定义指标永远取不到（unable to get metric）。
+#
+#   chart: prometheus-community/prometheus-adapter 5.3.0 (app v0.12.0)
+#
+# 部署：
+#   helm upgrade --install prometheus-adapter prometheus-community/prometheus-adapter \
+#     -n monitoring --create-namespace \
+#     -f devops-design/03-implementation/observability/prometheus-adapter/values.yaml
+
+replicas: 1
+
+image:
+  repository: registry.k8s.io/prometheus-adapter/prometheus-adapter
+  tag: v0.12.0
+  pullPolicy: IfNotPresent
+
+# kube-prometheus-stack 渲染出的无头 Service，指向 Prometheus 的 9090。
+# chart 会把它拼成 --prometheus-url=<url>:<port>
+prometheus:
+  url: http://prometheus-operated.monitoring.svc.cluster.local
+  port: 9090
+
+# adapter 重新列举 Prometheus 指标的周期。默认 1m，缩短到 30s 让 HPA 更快拿到新指标。
+metricsRelistInterval: 30s
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 256Mi
+
+rules:
+  # 关闭默认规则。默认规则会额外暴露一组基于 container_* 的 cpu/memory 自定义指标，
+  # 但 HPA 的 type: Resource 走的是 metrics-server 的 metrics.k8s.io，
+  # 两套数据源并存只会让排障变复杂，这里只保留真正需要的自定义指标。
+  default: false
+
+  custom:
+    # checkout-api 的 HPA（deploy/base/deployment.yaml）依赖这个指标。
+    #
+    # 指标来源：checkout-api 用 OTel SDK 导出到 /metrics，
+    # http_requests_in_flight 是 Int64UpDownCounter，导出到 Prometheus 后是 gauge，
+    # 所以查询用 sum() 而不是 rate()/irate()。
+    #
+    # seriesQuery 里的 namespace/pod 由 Prometheus 的服务发现打上，
+    # 不是应用自己导出的标签 —— 没有它们就无法把指标关联到具体的 Pod 资源上。
+    - seriesQuery: 'http_requests_in_flight{namespace!="",pod!=""}'
+      resources:
+        overrides:
+          namespace:
+            resource: namespace
+          pod:
+            resource: pod
+      name:
+        matches: "^http_requests_in_flight$"
+        as: "http_requests_in_flight"
+      metricsQuery: 'sum(<<.Series>>{<<.LabelMatchers>>}) by (<<.GroupBy>>)'

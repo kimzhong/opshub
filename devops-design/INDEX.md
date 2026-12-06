@@ -118,11 +118,16 @@ devops-design/
 | 子目录 | 内容 |
 |---|---|
 | `prometheus/` | kube-prometheus-stack values + SLO 规则 |
+| `prometheus-adapter/` | **prometheus-adapter 独立 Helm release**（提供 `custom.metrics.k8s.io`，HPA 的 `type: Pods` 依赖它）|
 | `loki/` | Loki values + 标签路由 |
 | `tempo/` | Tempo values + 接收配置 |
 | `mimir/` | Mimir values（长期指标）|
 | `otel-collector/` | OpenTelemetry Collector DaemonSet |
 | `alertmanager/` | 路由配置 + Slack/PagerDuty 集成 |
+
+> ✅ `prometheus-adapter/` 是**已实测可用**的模块。kube-prometheus-stack 从 v57.0.0 起不再内置
+> prometheus-adapter 子 chart，本仓库用的 91.7.0 也没有 —— `custom.metrics.k8s.io` 必须独立部署。
+> 详见 [`prometheus-adapter/README.md`](03-implementation/observability/prometheus-adapter/README.md)。
 
 > ⚠️ `alertmanager/alertmanager.yaml` 是**设计草案 · 未验证**：它是裸 Alertmanager 配置
 > （无 `apiVersion`/`kind`），`kubectl apply` 必然失败，且仓库里没有把它转成 Secret 的 wiring。

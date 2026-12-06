@@ -1,0 +1,41 @@
+# checkout-api 的 ServiceMonitor
+#
+# 为什么单独一个目录：
+#   ServiceMonitor 必须放在 monitoring 命名空间（Prometheus Operator 只在
+#   自己所在的命名空间里 watch ServiceMonitor），而工作负载在 app-checkout*，
+#   一个 Kustomization 的 namespace: 转换器会把所有资源改写到同一个命名空间，
+#   所以这里独立成目录单独 apply，和 demo-app/gitops/servicemonitor 同构。
+#
+# 为什么必须有它：
+#   kube-prometheus-stack 的 Prometheus 是 Operator 模式，**不按 Pod 的
+#   prometheus.io/scrape 注解抓取**，只认 ServiceMonitor / PodMonitor。
+#   实测（ops-mgmt 集群）Prometheus 的 scrape_configs 里 job 全部形如
+#   serviceMonitor/monitoring/<name>/0，没有任何一个按注解抓取 Pod 的 job。
+#   所以只给 Deployment 打注解是不够的。
+#
+#   selector 用 app.kubernetes.io/name（Prometheus Operator 默认按 Service 的
+#   metadata.labels 匹配 Endpoints，不是 spec.selector）。
+#   namespaceSelector 用 any: true —— 否则每加一个环境（staging/prod 之外）
+#   就要回来改这里，漏改的话指标链路会静默断开，且 ArgoCD 仍显示 Synced/Healthy。
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: checkout-api
+  namespace: monitoring
+  labels:
+    # 与集群里实际运行的 helm release 名一致；Prometheus 的
+    # serviceMonitorSelector 放宽后不是必需项，但收紧后靠它选中。
+    release: prometheus
+    app.kubernetes.io/name: checkout-api
+    app.kubernetes.io/part-of: opshub
+spec:
+  namespaceSelector:
+    any: true
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: checkout-api
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 15s
+      scrapeTimeout: 10s

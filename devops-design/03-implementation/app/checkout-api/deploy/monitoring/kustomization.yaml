@@ -1,0 +1,14 @@
+# checkout-api 的监控资源（ServiceMonitor）
+#
+# 与 deploy/base、deploy/overlays 分开：ServiceMonitor 必须在 monitoring 命名空间，
+# 不能被工作负载那套 Kustomization 的 namespace: 转换器改写到 app-checkout*。
+#
+# 用法：
+#   kubectl kustomize devops-design/03-implementation/app/checkout-api/deploy/monitoring | kubectl apply -f -
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: monitoring
+
+resources:
+  - servicemonitor.yaml

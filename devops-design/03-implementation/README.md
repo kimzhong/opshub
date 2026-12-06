@@ -18,8 +18,8 @@
 
 每个模块的文件头部都带有同样的警示注释块。
 
-**已实测可用**（3 集群 10 节点 Ready，17 张真实 UI 截图）：
-`kind/` · `app/checkout-api/` · `observability/prometheus/` · 顶层 `demo-app/` · 顶层 `ops-portal/`。
+**已实测可用**（3 集群 10 节点 Ready，23 张真实 UI 截图）：
+`kind/` · `app/checkout-api/` · `observability/prometheus/` · `observability/prometheus-adapter/` · 顶层 `demo-app/` · 顶层 `ops-portal/`。
 证据见 [`docs/端到端测试报告.md`](../../docs/端到端测试报告.md)。
 
 ---
@@ -67,6 +67,13 @@ cd 03-implementation
 helm install kube-prometheus-stack prometheus-community/kube-prometheus-stack `
   --namespace monitoring --create-namespace `
   --values observability\prometheus\kube-prometheus-stack-values.yaml
+
+# 4b. 部署 prometheus-adapter（kube-prometheus-stack 自 v57.0.0 起不再内置它，
+#     custom.metrics.k8s.io 缺失会导致 HPA 的 type: Pods 指标永远取不到）
+helm upgrade --install prometheus-adapter prometheus-community/prometheus-adapter `
+  --namespace monitoring --create-namespace `
+  --values observability\prometheus-adapter\values.yaml
+
 # 其他组件参考 docs/部署与运维手册.md
 
 # 5. 部署示范应用

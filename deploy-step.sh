@@ -41,6 +41,20 @@ case "$STEP" in
     kubectl --context $CTX get pods -n monitoring
     ;;
 
+  adapter)
+    echo "=== prometheus-adapter ==="
+    # kube-prometheus-stack 从 v57.0.0 起不再内置 prometheus-adapter，
+    # custom.metrics.k8s.io 必须由独立 release 提供，
+    # 否则 HPA 里 type: Pods 的自定义指标永远取不到（unable to get metric）。
+    VALUES="$(dirname "$0")/devops-design/03-implementation/observability/prometheus-adapter/values.yaml"
+    helm upgrade --install prometheus-adapter prometheus-community/prometheus-adapter \
+      -n monitoring --create-namespace \
+      -f "$VALUES" \
+      --wait --timeout 300s 2>&1 | tail -8
+    echo "--- 校验 APIService ---"
+    kubectl --context $CTX get apiservice v1beta1.custom.metrics.k8s.io
+    ;;
+
   loki)
     echo "=== Loki ==="
     helm upgrade --install loki grafana/loki \
@@ -78,6 +92,6 @@ case "$STEP" in
     ;;
 
   *)
-    echo "用法: $0 {sealed|prom|prom-status|loki|argocd|status}"
+    echo "用法: $0 {sealed|prom|prom-status|adapter|loki|argocd|status}"
     ;;
 esac

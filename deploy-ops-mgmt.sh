@@ -15,7 +15,7 @@ helm repo update 2>&1 | tail -2
 echo "OK"
 
 echo
-echo "=== 1/4  Sealed Secrets ==="
+echo "=== 1/5  Sealed Secrets ==="
 helm upgrade --install sealed-secrets sealed-secrets \
   --repo https://bitnami-labs.github.io/sealed-secrets \
   --namespace kube-system --create-namespace \
@@ -24,7 +24,7 @@ helm upgrade --install sealed-secrets sealed-secrets \
   --wait --timeout 300s 2>&1 | tail -5
 
 echo
-echo "=== 2/4  kube-prometheus-stack ==="
+echo "=== 2/5  kube-prometheus-stack ==="
 helm upgrade --install monitoring prometheus-community/kube-prometheus-stack \
   --namespace monitoring --create-namespace \
   --set grafana.adminPassword=<GRAFANA_ADMIN_PASSWORD> \
@@ -42,7 +42,16 @@ helm upgrade --install monitoring prometheus-community/kube-prometheus-stack \
   --wait --timeout 600s 2>&1 | tail -8
 
 echo
-echo "=== 3/4  Loki ==="
+echo "=== 3/5  prometheus-adapter ==="
+# kube-prometheus-stack 从 v57.0.0 起不再内置 prometheus-adapter，
+# custom.metrics.k8s.io 必须由独立 release 提供，否则 HPA 的 type: Pods 指标永远取不到。
+helm upgrade --install prometheus-adapter prometheus-community/prometheus-adapter \
+  --namespace monitoring \
+  -f "$(dirname "$0")/devops-design/03-implementation/observability/prometheus-adapter/values.yaml" \
+  --wait --timeout 300s 2>&1 | tail -6
+
+echo
+echo "=== 4/5  Loki ==="
 helm upgrade --install loki grafana/loki \
   --namespace monitoring --create-namespace \
   --set deploymentMode=SimpleScalable \
@@ -56,7 +65,7 @@ helm upgrade --install loki grafana/loki \
   --wait --timeout 600s 2>&1 | tail -8
 
 echo
-echo "=== 4/4  ArgoCD ==="
+echo "=== 5/5  ArgoCD ==="
 helm upgrade --install argocd argo/argo-cd \
   --namespace argocd --create-namespace \
   --set server.service.type=NodePort \

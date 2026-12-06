@@ -3,7 +3,7 @@
     OpsHub 仓库全面验证脚本（Windows / PowerShell 5.1 兼容）。
 
 .DESCRIPTION
-    对仓库做 10 项静态与构建验证，输出统一格式的结果表：
+    对仓库做 13 项静态与构建验证，输出统一格式的结果表：
       T1  Go 编译 / vet / gofmt
       T2  Kustomize overlay 构建
       T3  YAML 解析（含多文档）
@@ -13,7 +13,10 @@
       T7  Node.js 语法检查
       T8  Python 语法检查
       T9  Terraform 变量静态检查
-      T10 明文凭据扫描（工作区 + 全部 refs 的每个提交）
+      T10 明文凭据扫描（工作区 + 新主干的每个提交）
+      T11 旧历史残留（其它 refs 中仍可达的明文）
+      T12 脚本编码（ps1 带 BOM / sh 不带 BOM）
+      T13 指标链路一致性（NetworkPolicy 放行 / ServiceMonitor / adapter 规则）
 
     退出码：0 = 全部通过（可含 WARN）；1 = 存在 FAIL。
 
@@ -117,7 +120,8 @@ if (-not $kubectlExe) {
 } else {
     $ovls = @(
         'devops-design/03-implementation/app/checkout-api/deploy/overlays/staging',
-        'devops-design/03-implementation/app/checkout-api/deploy/overlays/prod'
+        'devops-design/03-implementation/app/checkout-api/deploy/overlays/prod',
+        'devops-design/03-implementation/app/checkout-api/deploy/monitoring'
     )
     $fails = @()
     $built = @()
@@ -155,7 +159,7 @@ if (-not $kubectlExe) {
             $fails += ($ovlName + ": HPA minReplicas=$hpaMin 与 Deployment replicas=$depReplicas 不一致")
         }
     }
-    if ($fails.Count -eq 0) { Add-Result 'T2' 'Kustomize overlay 构建' 'PASS' ("{0}/2 overlay 构建成功 + 渲染断言通过" -f $built.Count) }
+    if ($fails.Count -eq 0) { Add-Result 'T2' 'Kustomize overlay 构建' 'PASS' ("{0}/{1} kustomize 构建成功 + 渲染断言通过" -f $built.Count, $ovls.Count) }
     else { Add-Result 'T2' 'Kustomize overlay 构建' 'FAIL' ($fails -join ' | ') }
 }
 
@@ -394,6 +398,30 @@ if ($psBomBad.Count -eq 0 -and $shBomBad.Count -eq 0) {
     if ($psBomBad.Count -gt 0) { $d += ("缺 BOM 的中文 .ps1 " + $psBomBad.Count + " 个: " + (($psBomBad | Select-Object -First 5) -join ', ')) }
     if ($shBomBad.Count -gt 0) { $d += ("带 BOM 的 .sh " + $shBomBad.Count + " 个: " + (($shBomBad | Select-Object -First 5) -join ', ')) }
     Add-Result 'T12' '脚本编码（ps1 带 BOM / sh 不带 BOM）' 'FAIL' ($d -join ' | ')
+}
+
+# ── T13 指标链路一致性 ───────────────────────────────────────────────
+# 业务指标的采集链路横跨应用侧 / 采集侧 / 消费侧三份文件，
+# 任何一端对不上都会静默失效（ArgoCD 仍显示 Synced/Healthy，指标却是断的）。
+# 见 tools/verify/check-metric-chain.py 的说明。
+if (-not $pythonExe) {
+    Add-Result 'T13' '指标链路一致性' 'SKIP' '未找到 python'
+} else {
+    $checker = Join-Path $RepoRoot 'tools\verify\check-metric-chain.py'
+    if (-not (Test-Path $checker)) {
+        Add-Result 'T13' '指标链路一致性' 'FAIL' '缺少 tools/verify/check-metric-chain.py'
+    } else {
+        $o = & $pythonExe $checker $RepoRoot 2>&1 | Out-String
+        $rc = $LASTEXITCODE
+        $lines = @($o -split "`n" | Where-Object { $_.Trim() })
+        $bad = @($lines | Where-Object { $_ -like 'FAIL|*' })
+        $sum = ($lines | Where-Object { $_ -like 'SUMMARY|*' } | Select-Object -First 1)
+        if ($rc -eq 0) {
+            Add-Result 'T13' '指标链路一致性' 'PASS' ("NetworkPolicy 放行语义 + ServiceMonitor + adapter 规则一致（" + ($sum -replace '^SUMMARY\|','') + "）")
+        } else {
+            Add-Result 'T13' '指标链路一致性' 'FAIL' (($bad -join ' | ') -replace '^FAIL\|','')
+        }
+    }
 }
 
 # ── 结果表 ───────────────────────────────────────────────────────────

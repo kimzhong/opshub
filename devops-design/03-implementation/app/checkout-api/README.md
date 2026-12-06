@@ -113,3 +113,39 @@ kubectl set env deployment/checkout-api LATENCY_MS=2000 -n app-checkout-staging
 - 源：`deploy/overlays/prod/` 或 `deploy/overlays/staging/`
 - 同步策略：automated + selfHeal
 - 失败自动回滚（依靠 Argo Rollouts 或 HPA）
+
+### 指标采集链路（三段，缺一不可）
+
+```
+checkout-api /metrics :9090
+   │  ① ServiceMonitor（deploy/monitoring/）—— 告诉 Prometheus 抓哪个 Service
+   │     kube-prometheus-stack 是 Operator 模式，不认 Pod 的 prometheus.io/scrape 注解
+   ↓
+Prometheus (monitoring 命名空间)
+   │  ② NetworkPolicy allow-ingress —— 默认拒绝，必须放行 monitoring → :9090
+   ↓
+prometheus-adapter (custom.metrics.k8s.io)
+   │  ③ 把 Prometheus 里的指标映射成 HPA 能用的自定义指标
+   ↓
+HPA (type: Pods / http_requests_in_flight)
+```
+
+三段中任一段缺失，现象都是「HPA 一直 `unable to get metric`」。
+
+```bash
+# ① ServiceMonitor（必须在 monitoring 命名空间，单独 apply）
+kubectl kustomize deploy/monitoring | kubectl apply -f -
+
+# ② NetworkPolicy 随工作负载的 overlay 一起 apply
+kubectl kustomize deploy/overlays/prod | kubectl apply -f -
+
+# ③ prometheus-adapter（独立 Helm release，见 observability/prometheus-adapter/README.md）
+helm upgrade --install prometheus-adapter prometheus-community/prometheus-adapter \
+  -n monitoring --create-namespace \
+  -f ../../observability/prometheus-adapter/values.yaml
+```
+
+> ⚠️ **OTel 的仪表没有观测值就不导出**：`http_requests_in_flight` 只有在请求真正经过
+> `/checkout` 之后才会出现在 `/metrics` 里。应用刚起来、还没被访问过时它根本不存在，
+> adapter 会报 `the server could not find the metric http_requests_in_flight for pods`。
+> 验证前先打点流量（`curl http://<pod>:8080/checkout/1`）。
