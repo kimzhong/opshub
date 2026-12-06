@@ -1,0 +1,26 @@
+# ── 行尾策略 ────────────────────────────────────────────────────────────
+# 背景：本仓库在 Windows 上开发，core.autocrlf=true 会把工作区的 .sh 检出成
+# CRLF。仓库存储层是 LF，但工作区是 CRLF，导致：
+#   - 在 WSL / Linux 上执行 ./setup-mirrors.sh 直接报
+#     "bad interpreter: /usr/bin/env bash^M"；
+#   - 同一份脚本在 Windows 与 Linux 上行为不一致。
+#
+# 约定：**仓库内一律以 LF 存储**；工作区按脚本类型区分：
+#   - POSIX 脚本（.sh）→ LF（必须在 Linux/WSL 下可执行）
+#   - Windows 原生脚本（.bat/.cmd/.ps1）→ CRLF（兼容 cmd.exe 与旧版工具链）
+* text=auto eol=lf
+
+*.sh  text eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# ── 二进制文件：禁止任何行尾转换 ──────────────────────────────────────
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.gif  binary
+*.ico  binary
+*.zip  binary
+*.gz   binary
+*.tar  binary
