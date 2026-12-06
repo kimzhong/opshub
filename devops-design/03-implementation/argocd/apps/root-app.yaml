@@ -1,3 +1,19 @@
+# ============================================================================
+# ⚠️ 设计草案 · 未验证 —— 请勿直接部署
+# ----------------------------------------------------------------------------
+# 本文件是 App of Apps 入口，但 repoURL 指向**不存在的仓库**
+# （github.com/ops/opshub-manifests.git），path 也与仓库实际路径不符
+# （本仓库实际路径是 devops-design/03-implementation/argocd/apps）。
+# → App of Apps 永远同步不上。
+#
+# 同一目录下 platform-apps.yaml / biz-cluster-apps.yaml 也有多处结构性问题
+# （Helm chart 的 valueFiles 不能引用 git 仓库文件、AppProject sourceRepos 缺 4 个
+# chart 仓库、deny 窗口匹配不到实际应用名、cluster/namespace 白名单全是 * ）。
+# 详见 docs/评审问题清单.md P0-7。
+#
+# 仓库中**实际可用**的 ArgoCD 清单是 demo-app/argocd/app.yaml
+# （已实测：2 个应用 Healthy + Synced，见 docs/端到端测试报告.md §4.16）。
+# ============================================================================
 # ArgoCD Root Application (App of Apps 入口)
 # 这是 ArgoCD 部署的入口，引用同一 repo 下的其他 Application
 apiVersion: argoproj.io/v1alpha1

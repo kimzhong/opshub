@@ -24,21 +24,31 @@ opshub/
 │   ├── 03-implementation/     #   实施骨架（kind/argocd/observability/iam/iac/...）
 │   ├── 04-封版报告.md
 │   └── 05-本地实施问题与解决记录.md
-├── kind-env/                  # 旧快照目录，见下方「已知冗余」
+├── kind-env/ops-portal/        # Python 版 Portal 原型（历史参考，非可部署内容）
 ├── 使用手册.md                 # 运维手册
 ├── 故障场景与响应手册.md        # 故障演练与响应手册
 └── *.sh / *.ps1 / *.py        # 环境搭建、排障、文档生成脚本
 ```
 
-### 已知冗余
+### 已知冗余（已清理）
 
-`kind-env/` 是 `main` 分支的快照目录，合并后与顶层扁平布局**重复**。其中 11 个顶层文件
-（`deploy-helm.sh`、`kind-biz-prod.yaml`、`kind-env-start.bat`、`kind-ops-mgmt.yaml`、`proxy.py`、
-`README.md`、`reg_docker_svc.ps1`、`start-proxy.bat`、`values-gitlab-runner.yaml`、
-`values-prometheus.yaml`、`wsl_proxy.py`）在仓库根目录都有对应文件。
+`kind-env/` 曾是 `main` 分支的环境快照目录，合并后与顶层扁平布局**重复**。
+2026-12-06 已按评审清单 D1 的建议清理完毕：
 
-`kind-env/` 中**唯一独有**的内容是 `kind-env/ops-portal/`（Python 版 Portal 原型，
-已被顶层 Node.js 版 `ops-portal/` 取代）。是否清理 `kind-env/` 待定，见问题清单。
+- **删除**：11 个与顶层同名的重复文件（`deploy-helm.sh`、`kind-biz-prod.yaml`、
+  `kind-env-start.bat`、`kind-ops-mgmt.yaml`、`proxy.py`、`README.md`、
+  `reg_docker_svc.ps1`、`start-proxy.bat`、`values-gitlab-runner.yaml`、
+  `values-prometheus.yaml`、`wsl_proxy.py`）+ 整份重复的 `kind-env/demo-app/`。
+- **保留**：`kind-env/ops-portal/`（Python 版 Portal 原型，Node.js 版的前身，
+  保留作为历史参考）。
+
+> 清理时有一处需要留意：`kind-env/` 下的 `values-prometheus.yaml`、
+> `kind-env-start.bat`、`start-proxy.bat` 三份副本**比顶层版本更新**——它们带有
+> 「凭据已从仓库历史中清除，请自行获取」的说明（来自 `main` 分支的凭据清理提交），
+> 而顶层版本在合并时丢了这段注释。这三段说明**已回填到顶层文件**后才删除副本，
+> 避免丢失取用指引。
+
+`kind-env/` 现在只剩 `ops-portal/` 一个子目录，是**历史参考**，不是可部署内容。
 
 ## 一键启动
 

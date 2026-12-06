@@ -34,6 +34,10 @@ alertmanager:
 
 grafana:
   enabled: true
+  # 凭据已从仓库历史中清除，此处为占位符。部署时用以下任一方式注入，
+  # 不要把真实密码写回本文件：
+  #   helm upgrade --install ... --set grafana.adminPassword='<你的密码>'
+  #   或改为引用已存在的 K8s Secret
   adminPassword: "<GRAFANA_ADMIN_PASSWORD>"
   defaultDashboardsTimezone: Asia/Shanghai
   persistence:

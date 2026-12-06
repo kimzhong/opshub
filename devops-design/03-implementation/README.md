@@ -3,6 +3,27 @@
 > 可运行的端到端代码骨架，覆盖：
 > kind 多集群 → ArgoCD GitOps → 可观测 → IAM → 镜像供应链 → 混沌 → 灾备 → 故障注入 → IaC
 
+## ⚠️ 实施状态（2026-12-06 评审后）
+
+本目录并非全部可用。评审后按清单 D4 的决定，以下四块被**明确标注为
+「设计草案 · 未验证」**——各自的结构性错误见
+[`docs/评审问题清单.md`](../../docs/评审问题清单.md)，**请勿直接部署**：
+
+| 模块 | 状态 | 清单条目 |
+|------|------|---------|
+| `argocd/` | 🔵 设计草案 · 未验证 | P0-7 |
+| `registry/kyverno/` | 🔵 设计草案 · 未验证 | P0-4 |
+| `observability/alertmanager/` | 🔵 设计草案 · 未验证 | P0-5 |
+| `iac/crossplane/` | 🔵 设计草案 · 未验证 | P0-6 |
+
+每个模块的文件头部都带有同样的警示注释块。
+
+**已实测可用**（3 集群 10 节点 Ready，17 张真实 UI 截图）：
+`kind/` · `app/checkout-api/` · `observability/prometheus/` · 顶层 `demo-app/` · 顶层 `ops-portal/`。
+证据见 [`docs/端到端测试报告.md`](../../docs/端到端测试报告.md)。
+
+---
+
 ## 目录总览
 
 ```
@@ -60,16 +81,16 @@ kubectl apply -k app\checkout-api\deploy\overlays\staging\
 
 | 模块 | 关键文件 | 验证方式 |
 |---|---|---|
-| **kind 多集群** | `kind/clusters/*.yaml` + `kind/create-clusters.ps1` | `kubectl get nodes --context kind-ops-mgmt` |
-| **ArgoCD** | `argocd/install-argocd.ps1` + `argocd/apps/*.yaml` | https://localhost:30443 |
-| **可观测** | `observability/{prometheus,loki,tempo,mimir,otel-collector,alertmanager}/` | `kubectl get pods -n monitoring` |
+| **kind 多集群** | `kind/clusters/*.yaml` + `kind/create-clusters.ps1` | ✅ `kubectl get nodes --context kind-ops-mgmt` → 3 集群 10 节点 Ready |
+| **ArgoCD** | `argocd/install-argocd.ps1` + `argocd/apps/*.yaml` | ⚠️ 本目录为设计草案；实际可用的是顶层 `demo-app/argocd/app.yaml`（实测 Healthy + Synced） |
+| **可观测** | `observability/{prometheus,loki,tempo,mimir,otel-collector,alertmanager}/` | ✅ `kubectl get pods -n monitoring`（`alertmanager/` 子目录为设计草案） |
 | **IAM** | `iam/keycloak/realm-k8s.json` + `iam/dex/values.yaml` | `kubectl get keycloakrealm` |
-| **镜像供应链** | `registry/{harbor,cosign,kyverno}/` | `cosign verify <image>` |
+| **镜像供应链** | `registry/{harbor,cosign,kyverno}/` | ⚠️ `kyverno/` 为设计草案（未验证，且 Enforce 会拒绝所有非排除命名空间的新 Pod） |
 | **灾备** | `backup/velero/{values,schedules}*.yaml` | `velero backup get` |
 | **混沌** | `chaos/chaos-mesh/values.yaml` + `chaos/experiments/*.yaml` | `kubectl get podchaos` |
 | **示范应用** | `app/checkout-api/cmd/main.go` | `curl /checkout/test` |
 | **IaC 基础** | `iac/terraform/main.tf` | `terraform plan` |
-| **IaC 应用** | `iac/crossplane/compositions/*.yaml` | `kubectl get xpostgresdatabases` |
+| **IaC 应用** | `iac/crossplane/compositions/*.yaml` | ⚠️ 设计草案 · 未验证（结构非法 + 无 providerConfigRef） |
 | **故障注入** | `scripts/inject-*.ps1` | 触发 + 验证告警 |
 | **DR Drill** | `scripts/dr-drill/monthly-dr-drill.ps1` | 生成报告 `drill-reports/dr-*.md` |
 | **飞书画板** | `whiteboards/tokens.json` | 9 张图已发飞书 02-架构 docx |

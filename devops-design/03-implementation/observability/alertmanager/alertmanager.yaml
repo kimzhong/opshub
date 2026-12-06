@@ -1,3 +1,19 @@
+# ============================================================================
+# ⚠️ 设计草案 · 未验证 —— 请勿直接部署
+# ----------------------------------------------------------------------------
+# 本文件是**裸 Alertmanager 配置**（没有 apiVersion / kind），不是 K8s 资源，
+# `kubectl apply -f` 必然失败。仓库里也没有把它转成 Secret 的 wiring。
+# 已知问题：
+#   - kube-prometheus-stack values 引用 configSecret: alertmanager-config，
+#     但仓库中不存在这个 Secret，也没有创建它的步骤
+#   - receivers 指向的 mattermost.monitoring / feishu-notifier.monitoring
+#     在任何集群里都不存在
+#   - 本仓库实际运行的告警链路见 demo-app/k8s/alertmanager-config.yaml
+#     与 demo-app/k8s/prometheus-rules.yaml（已实测通过，见
+#     docs/端到端测试报告.md）
+#
+# 状态与修复计划见 docs/评审问题清单.md P0-5。
+# ============================================================================
 # Alertmanager 配置
 # 核心：基于 SLO burn rate 的多窗口告警 + 路由规则
 global:

@@ -1,3 +1,18 @@
+# ============================================================================
+# ⚠️ 设计草案 · 未验证 —— 请勿直接部署
+# ----------------------------------------------------------------------------
+# 本策略的公钥是**非法 PEM**（PEM 块里塞了注释，不是合法公钥），Kyverno 解析
+# 必失败。叠加 validationFailureAction: Enforce + background: false，
+# 所有非排除命名空间的新 Pod 都会被准入拒绝。
+# 另有：imageReferences 只覆盖 harbor.ops.internal/*，而 CI 推的是
+# registry.gitlab.com/...、demo-app 用 python:3.11-slim → 对真实镜像流没有约束力。
+# 注释里写的「占位符会被 initContainer 或 external secret 替换」不成立——
+# publicKeys 就是策略里的字面量，Kyverno 没有这种替换机制。
+#
+# 修复方向：改成从 Secret 挂载公钥（attestor 的 keys.publicKeys 支持 value
+# 指向 ConfigMap/Secret）；未接入 cosign 前把 validationFailureAction 降为 Audit。
+# 状态与修复计划见 docs/评审问题清单.md P0-4。
+# ============================================================================
 # Kyverno 策略：强制业务镜像必须经过 Cosign 签名
 # 这是供应链安全的核心策略
 apiVersion: kyverno.io/v1

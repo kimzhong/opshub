@@ -24,6 +24,10 @@ echo.
 echo   Grafana:  admin / <GRAFANA_ADMIN_PASSWORD>
 echo   ArgoCD:   admin / <ARGOCD_ADMIN_PASSWORD>
 echo.
+echo   凭据已从仓库历史中清除，上面是占位符，请自行获取：
+echo     ArgoCD:  wsl -d Ubuntu kubectl --context kind-ops-mgmt -n argocd get secret argocd-initial-admin-secret -o jsonpath={.data.password}
+echo     Grafana: helm 安装时用 --set grafana.adminPassword=... 设定
+echo.
 echo   不要关闭这些窗口! 关闭窗口会中断服务
 echo.
 pause

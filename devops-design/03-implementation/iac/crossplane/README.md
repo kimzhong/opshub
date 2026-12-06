@@ -1,5 +1,21 @@
 # Crossplane 骨架：应用自服务 IaC
 
+> ## ⚠️ 设计草案 · 未验证 —— 请勿直接部署
+>
+> 本目录下的 4 个 Composition（postgres / redis / rabbitmq / s3-bucket）**结构非法**，
+> 在真实 Crossplane 上必定 apply 失败或对账不通过。已知问题：
+>
+> | 文件 | 问题 |
+> |---|---|
+> | `postgres.yaml` | 10 处 `type: PatchSet` 内联 `patch:`（PatchSet 必须引用 `spec.patchSets` 中的名字）；`spec.status` 字段不存在；Secret 写到 `crossplane` 而非 `crossplane-system`；`op: replace` 的 `value` 写成映射表 |
+> | `s3-bucket.yaml` | `${Name}-bucket` / `arn:aws:iam::ACCOUNT_ID:...` 是不会被替换的字面量占位符；`BucketReplication` 完全没有 `destination`；`mfaDelete: Enabled` 无法通过 API 启用；引用的 KMS key 在仓库中不存在 |
+> | 全部 4 个 | **都没有 `providerConfigRef`**，而 `providers.yaml` 只定义了名为 `aws-platform` 的 ProviderConfig（各子 provider 需要自己 API 组的 ProviderConfig，`aws.upbound.io/v1beta1` 不通用）→ 所有资源都会因无凭据而失败 |
+>
+> 本仓库**实际运行**的 IaC 是 `iac/terraform/`（3 处安全与可用性缺陷见
+> [`docs/评审问题清单.md`](../../../docs/评审问题清单.md) P0-10）。
+>
+> 状态与修复计划见 [`docs/评审问题清单.md`](../../../docs/评审问题清单.md) P0-6。
+
 > 用途：业务团队通过简单 Claim 申请数据库、缓存、消息队列、对象存储，**不用懂云**。
 > 平台团队：维护 Composition + Provider（Terraform/Terraform-like）。
 > 业务团队：写简单的 `XxxClaim`，Crossplane 自动对账真实资源。

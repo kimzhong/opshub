@@ -5,6 +5,33 @@
 
 ---
 
+## ⚠️ 实施状态总览（2026-12-06）
+
+`03-implementation/` 下的内容并非全部可用。评审后按清单 D4 的决定，
+以下四块被**明确标注为「设计草案 · 未验证」**——它们各自的结构性错误见
+[`docs/评审问题清单.md`](../docs/评审问题清单.md) 对应条目，**请勿直接部署**：
+
+| 模块 | 状态 | 清单条目 |
+|------|------|---------|
+| `03-implementation/argocd/` | 🔵 设计草案 · 未验证 | P0-7 |
+| `03-implementation/registry/kyverno/` | 🔵 设计草案 · 未验证 | P0-4 |
+| `03-implementation/observability/alertmanager/` | 🔵 设计草案 · 未验证 | P0-5 |
+| `03-implementation/iac/crossplane/` | 🔵 设计草案 · 未验证 | P0-6 |
+
+每个模块的文件头部都带有同样的警示注释块。**仓库中实际运行并通过实测的**是：
+
+| 模块 | 实测结论 |
+|------|---------|
+| `03-implementation/kind/` | ✅ 3 集群 10 节点全部 Ready |
+| `03-implementation/app/checkout-api/` | ✅ overlay 构建通过（2/2）+ 渲染断言通过 |
+| `03-implementation/observability/prometheus/` | ✅ demo-app / alloy 指标采集正常 |
+| 顶层 `demo-app/` | ✅ 6 条告警规则加载成功，故障注入 → firing → 自动恢复全链路通过 |
+| 顶层 `ops-portal/` | ✅ 8 个功能页 + 15 个 API 全部可用 |
+
+实测证据（含 17 张真实 UI 截图）见 [`docs/端到端测试报告.md`](../docs/端到端测试报告.md)。
+
+---
+
 ## 顶层目录
 
 ```
@@ -79,8 +106,12 @@ devops-design/
 | `apps/platform-apps.yaml` | 平台组件 ApplicationSet（list generator） |
 | `apps/biz-cluster-apps.yaml` | 业务应用 ApplicationSet |
 
-> ⚠️ 本目录下的清单存在多处待修问题（仓库地址、valueFiles 路径、AppProject sourceRepos 等），
+> ⚠️ **本目录（`argocd/`）是设计草案 · 未验证**：`apps/root-app.yaml` 的 repoURL 指向
+> **不存在的仓库**，path 也与实际路径不符；`apps/platform-apps.yaml` 给 11 个 Helm chart 配的
+> `valueFiles` 无法引用 git 仓库文件；`projects/platform.yaml` 的 sourceRepos 缺 4 个 chart 仓库，
+> 且 cluster/namespace 白名单全是 `*`，与「多集群隔离」的设计声称矛盾。
 > 详见 [`docs/评审问题清单.md`](../docs/评审问题清单.md) P0-7。
+> 仓库中**实际可用**的 ArgoCD 清单是顶层 `demo-app/argocd/app.yaml`（已实测 Healthy + Synced）。
 
 ### 3.3 可观测（`observability/`）
 
@@ -92,6 +123,10 @@ devops-design/
 | `mimir/` | Mimir values（长期指标）|
 | `otel-collector/` | OpenTelemetry Collector DaemonSet |
 | `alertmanager/` | 路由配置 + Slack/PagerDuty 集成 |
+
+> ⚠️ `alertmanager/alertmanager.yaml` 是**设计草案 · 未验证**：它是裸 Alertmanager 配置
+> （无 `apiVersion`/`kind`），`kubectl apply` 必然失败，且仓库里没有把它转成 Secret 的 wiring。
+> 详见 [`docs/评审问题清单.md`](../docs/评审问题清单.md) P0-5。
 
 ### 3.4 IAM（`iam/`）
 
@@ -108,6 +143,11 @@ devops-design/
 | `harbor/` | 自管 Harbor values |
 | `cosign/setup-cosign.ps1` | Cosign 密钥生成 + K8s secret 部署 |
 | `kyverno/` | verifyImage + disallowPrivileged 策略 |
+
+> ⚠️ `kyverno/` 是**设计草案 · 未验证**：`verify-image-signature.yaml` 的公钥是非法 PEM
+> （PEM 块里塞了注释），叠加 `Enforce` + `background: false` 会**拒绝所有非排除命名空间的新 Pod**；
+> `disallow-privileged.yaml` 里的 Enforce 策略与仓库自有 demo-app 缺失 securityContext 的现状冲突。
+> 详见 [`docs/评审问题清单.md`](../docs/评审问题清单.md) P0-4。
 
 ### 3.6 灾备（`backup/`）
 
@@ -156,6 +196,11 @@ iac/
     │   └── s3-bucket.yaml        # XBucket → S3 + KMS + 公开锁
     └── README.md
 ```
+
+> ⚠️ **`crossplane/` 是设计草案 · 未验证**：4 个 Composition 都有结构性错误（内联 PatchSet、
+> 不存在的 `spec.status`、字面量占位符不会替换、`BucketReplication` 缺 `destination`），
+> 且**都没有 `providerConfigRef`** → 全部会因无凭据而失败。
+> 详见 [`docs/评审问题清单.md`](../docs/评审问题清单.md) P0-6。
 
 ### 3.10 故障注入（`scripts/`）
 

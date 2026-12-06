@@ -1,3 +1,13 @@
+# ============================================================================
+# ⚠️ 设计草案 · 未验证 —— 请勿直接部署
+# ----------------------------------------------------------------------------
+# 本文件含 4 个 ClusterPolicy（disallow-privileged / require-run-as-non-root /
+# disallow-latest-tag / require-labels），其中前三个是 Enforce。
+# 未在集群中验证过，且仓库自有 demo-app 的 Deployment **完全没有 securityContext**
+# （见 docs/评审问题清单.md P1-3）—— 一旦 apply，会拒绝该 Pod。
+# disallow-latest-tag 会与仓库里其它仍用浮动 tag 的镜像冲突。
+# 状态与修复计划见 docs/评审问题清单.md P0-4。
+# ============================================================================
 # Kyverno 策略：禁止特权容器（多策略示例）
 apiVersion: kyverno.io/v1
 kind: ClusterPolicy

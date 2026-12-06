@@ -37,5 +37,11 @@ echo  Grafana 用户名: admin
 echo  Grafana 密码: <GRAFANA_ADMIN_PASSWORD>
 echo ================================================
 echo.
+echo  凭据已从仓库历史中清除，上面是占位符，请自行获取：
+echo    ArgoCD:  wsl -d Ubuntu kubectl --context kind-ops-mgmt -n argocd get secret argocd-initial-admin-secret -o jsonpath={.data.password}
+echo             （输出为 base64，需自行解码）
+echo    Grafana: helm 安装时用 --set grafana.adminPassword=... 设定
+echo ================================================
+echo.
 echo  此窗口不要关闭! 按任意键退出...
 pause >nul
