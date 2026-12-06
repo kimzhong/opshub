@@ -26,6 +26,7 @@ opshub/
 │   └── 05-本地实施问题与解决记录.md
 ├── kind-env/ops-portal/        # Python 版 Portal 原型（历史参考，非可部署内容）
 ├── 使用手册.md                 # 运维手册
+├── 可观测性与指标链路使用指南.md # 指标接入 / 验证 / 排障（Prometheus · ServiceMonitor · Adapter · HPA）
 ├── 故障场景与响应手册.md        # 故障演练与响应手册
 └── *.sh / *.ps1 / *.py        # 环境搭建、排障、文档生成脚本
 ```
@@ -129,6 +130,7 @@ helm upgrade --install kube-prometheus-stack prometheus-community/kube-prometheu
 ## 环境已安装组件
 
 - **kube-prometheus-stack**（Prometheus + Alertmanager + Grafana）
+- **prometheus-adapter**（提供 `custom.metrics.k8s.io`，HPA 的 `type: Pods` 自定义指标靠它；kube-prometheus-stack 自 v57.0.0 起不再内置）
 - **Loki**（日志聚合）
 - **Sealed Secrets**（密码管理）
 - **ArgoCD**（已在 argocd namespace）
