@@ -24,6 +24,7 @@
 
 import os
 import re
+import shutil
 import sys
 
 try:
@@ -48,7 +49,8 @@ results = []
 
 
 def add(name, ok, detail):
-    results.append((name, bool(ok), detail))
+    """ok=None 表示「跳过」（条件不满足），不计入失败。"""
+    results.append((name, bool(ok) if ok is not None else None, detail))
 
 
 def load_docs(path):
@@ -174,6 +176,13 @@ def check_rendered_peer_pollution(repo):
     这是对上面那条约束的渲染级回归防护：base 里即使写了 podSelector，
     渲染后也会被 labels 转换器污染，必须在渲染结果上才发现得了。
     """
+    kubectl = shutil.which('kubectl')
+    if not kubectl:
+        # 没有 kubectl 就没法渲染 —— 记为跳过而不是失败
+        # （verify-repo.ps1 的 T2 在缺 kubectl 时也是 SKIP）
+        add('T13-d 渲染后 NetworkPolicy peer 未被污染', None, '未找到 kubectl，无法渲染 overlay')
+        return
+
     overlays = [
         'devops-design/03-implementation/app/checkout-api/deploy/overlays/staging',
         'devops-design/03-implementation/app/checkout-api/deploy/overlays/prod',
@@ -187,7 +196,7 @@ def check_rendered_peer_pollution(repo):
             continue
         try:
             import subprocess
-            out = subprocess.run(['kubectl', 'kustomize', full],
+            out = subprocess.run([kubectl, 'kustomize', full],
                                  capture_output=True, text=True, timeout=120)
         except Exception as e:
             problems.append('%s 渲染失败: %s' % (ovl, str(e)[:80]))
@@ -298,11 +307,20 @@ def main():
     check_rendered_peer_pollution(repo)
 
     n_fail = 0
+    n_skip = 0
     for name, ok, detail in results:
-        if not ok:
+        if ok is None:
+            n_skip += 1
+            status = 'SKIP'
+        elif ok:
+            status = 'PASS'
+        else:
             n_fail += 1
-        print('%s|%s|%s' % ('PASS' if ok else 'FAIL', name, detail))
-    print('SUMMARY|%d/%d 通过' % (len(results) - n_fail, len(results)))
+            status = 'FAIL'
+        print('%s|%s|%s' % (status, name, detail))
+    print('SUMMARY|%d/%d 通过%s'
+          % (len(results) - n_fail - n_skip, len(results),
+             ('，%d 跳过' % n_skip) if n_skip else ''))
     return 1 if n_fail else 0
 
 

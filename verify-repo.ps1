@@ -415,9 +415,14 @@ if (-not $pythonExe) {
         $rc = $LASTEXITCODE
         $lines = @($o -split "`n" | Where-Object { $_.Trim() })
         $bad = @($lines | Where-Object { $_ -like 'FAIL|*' })
+        $skip = @($lines | Where-Object { $_ -like 'SKIP|*' })
         $sum = ($lines | Where-Object { $_ -like 'SUMMARY|*' } | Select-Object -First 1)
         if ($rc -eq 0) {
-            Add-Result 'T13' '指标链路一致性' 'PASS' ("NetworkPolicy 放行语义 + ServiceMonitor + adapter 规则一致（" + ($sum -replace '^SUMMARY\|','') + "）")
+            if ($skip.Count -gt 0) {
+                Add-Result 'T13' '指标链路一致性' 'SKIP' (($skip -join ' | ') -replace '^SKIP\|','')
+            } else {
+                Add-Result 'T13' '指标链路一致性' 'PASS' ("NetworkPolicy 放行语义 + ServiceMonitor + adapter 规则一致（" + ($sum -replace '^SUMMARY\|','') + "）")
+            }
         } else {
             Add-Result 'T13' '指标链路一致性' 'FAIL' (($bad -join ' | ') -replace '^FAIL\|','')
         }

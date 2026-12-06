@@ -47,10 +47,33 @@ case "$STEP" in
     # custom.metrics.k8s.io 必须由独立 release 提供，
     # 否则 HPA 里 type: Pods 的自定义指标永远取不到（unable to get metric）。
     VALUES="$(dirname "$0")/devops-design/03-implementation/observability/prometheus-adapter/values.yaml"
-    helm upgrade --install prometheus-adapter prometheus-community/prometheus-adapter \
+    CHART_VER=5.3.0
+    CHART_DIR=$(mktemp -d)
+    CHART="$CHART_DIR/prometheus-adapter-$CHART_VER.tgz"
+
+    # chart 托管在 GitHub Releases，直连时断时通 —— 先落盘再安装，并多次重试
+    for i in 1 2 3 4 5; do
+      echo "  [$i/5] helm pull prometheus-adapter $CHART_VER"
+      if helm pull prometheus-community/prometheus-adapter --version "$CHART_VER" -d "$CHART_DIR" >/dev/null 2>&1; then
+        [ -f "$CHART" ] && break
+      fi
+      sleep 5
+    done
+    # 拉不到就退回本地 helm 缓存
+    if [ ! -f "$CHART" ]; then
+      CACHED="$HOME/.cache/helm/repository/prometheus-adapter-$CHART_VER.tgz"
+      [ -f "$CACHED" ] && { echo "  使用本地缓存: $CACHED"; CHART="$CACHED"; }
+    fi
+    if [ ! -f "$CHART" ]; then
+      echo "  !! chart 下载失败，请检查网络后重试"
+      exit 1
+    fi
+
+    helm upgrade --install prometheus-adapter "$CHART" \
       -n monitoring --create-namespace \
       -f "$VALUES" \
       --wait --timeout 300s 2>&1 | tail -8
+    rm -rf "$CHART_DIR"
     echo "--- 校验 APIService ---"
     kubectl --context $CTX get apiservice v1beta1.custom.metrics.k8s.io
     ;;

@@ -45,10 +45,30 @@ echo
 echo "=== 3/5  prometheus-adapter ==="
 # kube-prometheus-stack 从 v57.0.0 起不再内置 prometheus-adapter，
 # custom.metrics.k8s.io 必须由独立 release 提供，否则 HPA 的 type: Pods 指标永远取不到。
-helm upgrade --install prometheus-adapter prometheus-community/prometheus-adapter \
-  --namespace monitoring \
-  -f "$(dirname "$0")/devops-design/03-implementation/observability/prometheus-adapter/values.yaml" \
-  --wait --timeout 300s 2>&1 | tail -6
+# chart 托管在 GitHub Releases，直连时断时通 —— 先落盘再安装，多次重试并回退本地缓存。
+ADAPTER_VER=5.3.0
+ADAPTER_DIR=$(mktemp -d)
+ADAPTER_CHART="$ADAPTER_DIR/prometheus-adapter-$ADAPTER_VER.tgz"
+for i in 1 2 3 4 5; do
+  echo "  [$i/5] helm pull prometheus-adapter $ADAPTER_VER"
+  if helm pull prometheus-community/prometheus-adapter --version "$ADAPTER_VER" -d "$ADAPTER_DIR" >/dev/null 2>&1; then
+    [ -f "$ADAPTER_CHART" ] && break
+  fi
+  sleep 5
+done
+if [ ! -f "$ADAPTER_CHART" ]; then
+  CACHED="$HOME/.cache/helm/repository/prometheus-adapter-$ADAPTER_VER.tgz"
+  [ -f "$CACHED" ] && { echo "  使用本地缓存: $CACHED"; ADAPTER_CHART="$CACHED"; }
+fi
+if [ -f "$ADAPTER_CHART" ]; then
+  helm upgrade --install prometheus-adapter "$ADAPTER_CHART" \
+    --namespace monitoring \
+    -f "$(dirname "$0")/devops-design/03-implementation/observability/prometheus-adapter/values.yaml" \
+    --wait --timeout 300s 2>&1 | tail -6
+else
+  echo "  !! chart 下载失败，跳过 prometheus-adapter（需手动补装，否则 HPA 自定义指标不可用）"
+fi
+rm -rf "$ADAPTER_DIR"
 
 echo
 echo "=== 4/5  Loki ==="
