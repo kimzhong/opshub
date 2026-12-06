@@ -24,22 +24,26 @@ spec:
             summary: "Demo App is down"
             description: "Demo App has been down for more than 1 minute."
 
+        # ⚠️ 这里的每个指标名都必须带上 job="demo-app"。
+        # `http_requests_total` / `http_request_duration_seconds_bucket` 是
+        # checkout-api 也有的同名指标，不加 job 选择器就会把两个应用的样本混在一起算，
+        # 告警名是 DemoApp、数据却是别的应用 —— 这是之前的真实缺陷。
         - alert: DemoAppHighErrorRate
           expr: |
-            sum(rate(http_requests_total{status=~"5.."}[5m]))
-            / sum(rate(http_requests_total[5m])) > 0.05
+            sum(rate(http_requests_total{job="demo-app",status=~"5.."}[5m]))
+            / sum(rate(http_requests_total{job="demo-app"}[5m])) > 0.05
           for: 2m
           labels:
             severity: warning
             team: platform
           annotations:
             summary: "High error rate on Demo App"
-            description: "Error rate is above 5% for 2 minutes."
+            description: "Error rate is above 5% for 2 minutes. 当前值: {{ $value | humanizePercentage }}"
 
         - alert: DemoAppHighLatency
           expr: |
             histogram_quantile(0.95,
-              sum(rate(http_request_duration_seconds_bucket[5m])) by (le)
+              sum(rate(http_request_duration_seconds_bucket{job="demo-app"}[5m])) by (le)
             ) > 2
           for: 5m
           labels:
@@ -47,7 +51,7 @@ spec:
             team: platform
           annotations:
             summary: "High latency on Demo App"
-            description: "P95 latency above 2s for 5 minutes."
+            description: "P95 latency above 2s for 5 minutes. 当前值: {{ $value }}s"
 
         - alert: DemoAppPodNotReady
           expr: kube_pod_status_ready{namespace="demo-app",condition="true"} == 0

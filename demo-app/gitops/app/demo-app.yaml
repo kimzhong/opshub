@@ -6,7 +6,7 @@ metadata:
 data:
   ENVIRONMENT: "production"
   LOG_LEVEL: "info"
-  APP_VERSION: "v1.0.0"
+  APP_VERSION: "v1.1.0"
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -35,7 +35,9 @@ spec:
     spec:
       containers:
         - name: demo-app
-          image: demo-app:v1.0.0
+          # v1.1.0 起暴露真实的 http_requests_total{status} 与
+          # http_request_duration_seconds_bucket —— 告警规则依赖这两个指标
+          image: demo-app:v1.1.0
           # 镜像通过 `kind load docker-image` 注入到各节点，因此不能用 Always
           imagePullPolicy: IfNotPresent
           ports:

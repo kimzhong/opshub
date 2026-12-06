@@ -1,11 +1,25 @@
-# Prometheus 告警规则
-# 核心：SLO burn rate 多窗口告警（Google SRE Workbook）
+# Prometheus 告警规则 —— 平台 SLO
+#
+# 部署位置：monitoring 命名空间（PrometheusRule / opshub-slo-rules）
+# 部署方式：bash deploy-step.sh rules
+#
+# ✅ 本文件里的每条规则都有真实数据源，都能被 Prometheus 加载并评估。
+#    曾经踩过的坑（都已修掉，不要改回去）：
+#    1. `absent(up{job="prometheus"})` —— 集群里 Prometheus 的 job 名是
+#       `prometheus-kube-prometheus-prometheus`，写成 `prometheus` 时 absent() 恒为真，
+#       规则一部署就是**恒定误报**。
+#    2. `argocd_app_sync_status{status!="Synced"}` —— 这个指标**不存在**。
+#       ArgoCD 的应用状态在 `argocd_app_info` 上，标签是 `sync_status`。
+#    3. payment-api 的规则 —— 仓库里没有 payment-api，留着就是永不触发的死规则，已删除。
+#    4. 规则必须带 job 选择器 —— `http_requests_total` 这种指标名
+#       checkout-api 和 demo-app 都有，不加 job 会把两个应用的样本混算。
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
   name: opshub-slo-rules
   namespace: monitoring
   labels:
+    release: prometheus
     app.kubernetes.io/name: opshub-slo
 spec:
   groups:
@@ -13,14 +27,26 @@ spec:
     - name: checkout-api.slo
       interval: 30s
       rules:
-        # 可用性 SLO: 99.5% 成功（30天窗口）
+        # 可用性 SLO: 99.5% 成功（error budget 0.5%，30 天窗口）
+        #
+        # 多窗口多燃烧率（Google SRE Workbook）：
+        #   短窗口负责「快速发现」，长窗口负责「防止抖动误报」。
+        #   两个窗口同时超阈值才告警。
+        #
+        # 14.4x burn  => 错误率 > 14.4 x 0.5% = 7.2%
+        #  6x   burn  => 错误率 >  6   x 0.5% = 3%
+        #  1x   burn  => 错误率 >  1   x 0.5% = 0.5%
         - alert: CheckoutAPIAvailabilityBurnRateFast
           expr: |
             (
-              sum(rate(http_requests_total{job="checkout-api",status!~"5.."}[5m]))
-              /
-              sum(rate(http_requests_total{job="checkout-api"}[5m]))
-            ) < (1 - (14.4 * 0.005))
+              sum(rate(http_requests_total{job="checkout-api",status=~"5.."}[5m]))
+              / sum(rate(http_requests_total{job="checkout-api"}[5m]))
+            ) > (14.4 * 0.005)
+            and
+            (
+              sum(rate(http_requests_total{job="checkout-api",status=~"5.."}[30m]))
+              / sum(rate(http_requests_total{job="checkout-api"}[30m]))
+            ) > (14.4 * 0.005)
           for: 2m
           labels:
             severity: critical
@@ -29,37 +55,42 @@ spec:
             runbook: https://wiki.internal/runbooks/checkout-api-burn-fast
           annotations:
             summary: "checkout-api 1h 内耗光月度 error budget（14.4x burn）"
-            description: "可用性 SLO 99.5% 正在被快速消耗。当前 burn rate: {{ $value | humanizePercentage }}"
+            description: "可用性 SLO 99.5% 正在被快速消耗（5m 与 30m 窗口同时超阈值）。当前错误率: {{ $value | humanizePercentage }}"
 
         - alert: CheckoutAPIAvailabilityBurnRateSlow
           expr: |
             (
-              sum(rate(http_requests_total{job="checkout-api",status!~"5.."}[30m]))
-              /
-              sum(rate(http_requests_total{job="checkout-api"}[30m]))
-            ) < (1 - (6 * 0.005))
-          for: 5m
+              sum(rate(http_requests_total{job="checkout-api",status=~"5.."}[30m]))
+              / sum(rate(http_requests_total{job="checkout-api"}[30m]))
+            ) > (6 * 0.005)
+            and
+            (
+              sum(rate(http_requests_total{job="checkout-api",status=~"5.."}[6h]))
+              / sum(rate(http_requests_total{job="checkout-api"}[6h]))
+            ) > (6 * 0.005)
+          for: 15m
           labels:
             severity: warning
             slo: checkout-api-availability
             service: checkout-api
           annotations:
-            summary: "checkout-api 5h 内耗光月度 error budget（6x burn）"
+            summary: "checkout-api 缓慢消耗 error budget（6x burn）"
+            description: "30m 与 6h 窗口同时超阈值。当前错误率: {{ $value | humanizePercentage }}"
 
         - alert: CheckoutAPIAvailabilityBurnRateLong
           expr: |
             (
-              sum(rate(http_requests_total{job="checkout-api",status!~"5.."}[6h]))
-              /
-              sum(rate(http_requests_total{job="checkout-api"}[6h]))
-            ) < (1 - (1 * 0.005))
+              sum(rate(http_requests_total{job="checkout-api",status=~"5.."}[6h]))
+              / sum(rate(http_requests_total{job="checkout-api"}[6h]))
+            ) > (1 * 0.005)
           for: 30m
           labels:
             severity: warning
             slo: checkout-api-availability
             service: checkout-api
           annotations:
-            summary: "checkout-api 缓慢消耗 error budget（1x burn 持续 6h）"
+            summary: "checkout-api 持续消耗 error budget（1x burn）"
+            description: "6h 窗口错误率持续超过 0.5%。当前错误率: {{ $value | humanizePercentage }}"
 
         # 延迟 SLO: 99% < 800ms
         - alert: CheckoutAPILatencyP99BurnRateFast
@@ -76,30 +107,13 @@ spec:
             summary: "checkout-api P99 延迟 > 800ms 持续 5min"
             description: "当前 P99: {{ $value }}s"
 
-    # ===== payment-api SLO =====
-    - name: payment-api.slo
-      interval: 30s
-      rules:
-        - alert: PaymentAPIAvailabilityBurnRateFast
-          expr: |
-            (
-              sum(rate(http_requests_total{job="payment-api",status!~"5.."}[5m]))
-              /
-              sum(rate(http_requests_total{job="payment-api"}[5m]))
-            ) < (1 - (14.4 * 0.001))  # 99.9% SLO
-          for: 1m
-          labels:
-            severity: critical
-            slo: payment-api-availability
-            service: payment-api
-          annotations:
-            summary: "payment-api（Tier 0）错误率激增"
-
     # ===== 平台 SLO =====
     - name: platform.slo
       interval: 30s
       rules:
-        # ArgoCD 应用同步失败
+        # ArgoCD 应用不健康。
+        # `argocd_app_info` 由 ArgoCD 的 application-controller（:8082）暴露，
+        # 标签：name / health_status / sync_status / project / dest_namespace。
         - alert: ArgoCDAppDegraded
           expr: |
             argocd_app_info{health_status!="Healthy"} == 1
@@ -110,16 +124,17 @@ spec:
           annotations:
             summary: "ArgoCD 应用 {{ $labels.name }} 不健康"
 
-        # ArgoCD 同步失败
+        # ArgoCD 同步失败。
+        # ⚠️ 指标是 argocd_app_info，标签是 sync_status —— 没有 argocd_app_sync_status 这个指标。
         - alert: ArgoCDAppSyncFailed
           expr: |
-            argocd_app_sync_status{status!="Synced"} == 1
+            argocd_app_info{sync_status!="Synced"} == 1
           for: 5m
           labels:
             severity: critical
             service: argocd
           annotations:
-            summary: "ArgoCD 应用 {{ $labels.name }} 同步失败"
+            summary: "ArgoCD 应用 {{ $labels.name }} 同步失败（sync_status={{ $labels.sync_status }}）"
 
         # Prometheus targets down
         - alert: PrometheusTargetDown
@@ -132,8 +147,11 @@ spec:
             summary: "Prometheus target {{ $labels.job }} down"
 
         # 关键：Prometheus 自身 down
+        # job 名是 `<release>-prometheus-prometheus`（本仓库 release=prometheus，
+        # 完整名 prometheus-kube-prometheus-prometheus）—— 用正则兜住不同 release 名。
         - alert: PrometheusDown
-          expr: absent(up{job="prometheus"} == 1)
+          expr: |
+            absent(up{job=~".*-prometheus-prometheus"} == 1)
           for: 5m
           labels:
             severity: critical

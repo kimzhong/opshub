@@ -1,0 +1,54 @@
+# ArgoCD 指标采集
+#
+# 为什么需要这两个对象：
+#   ArgoCD 的**应用级**指标（argocd_app_info / argocd_app_sync_total 等）
+#   由 application-controller 暴露在 :8082，**不是** argocd-server。
+#   而本环境（Helm argo-cd 10.9.2 / ArgoCD v3.5.3）没有 argocd-metrics Service，
+#   Prometheus 也就没有任何 ServiceMonitor 去抓它 —— 结果就是
+#   `argocd_app_info` 在 Prometheus 里**一条序列都没有**，
+#   平台 SLO 里那两条 ArgoCD 规则（健康 / 同步失败）永远是死规则。
+#
+# 实测：application-controller 的 8082 上确实有 argocd_app_info，标签为
+#   name / health_status / sync_status / project / dest_namespace / autosync_enabled
+#   例如 argocd_app_info{name="demo-app",health_status="Healthy",sync_status="Synced",...} 1
+#
+# 网络：argocd 命名空间对 application-controller 有 NetworkPolicy，
+#   允许来自任意命名空间、名为 metrics 的端口的入站（:8082）—— 不需要额外放行。
+apiVersion: v1
+kind: Service
+metadata:
+  name: argocd-application-controller-metrics
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: argocd-application-controller-metrics
+    app.kubernetes.io/part-of: argocd
+spec:
+  ports:
+    - name: metrics
+      port: 8082
+      targetPort: 8082
+      protocol: TCP
+  selector:
+    app.kubernetes.io/name: argocd-application-controller
+    app.kubernetes.io/instance: argocd
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: argocd
+  namespace: monitoring
+  labels:
+    release: prometheus
+    app.kubernetes.io/name: argocd
+spec:
+  namespaceSelector:
+    matchNames:
+      - argocd
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: argocd-application-controller-metrics
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 30s
+      scrapeTimeout: 10s

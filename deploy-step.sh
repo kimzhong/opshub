@@ -78,6 +78,35 @@ case "$STEP" in
     kubectl --context $CTX get apiservice v1beta1.custom.metrics.k8s.io
     ;;
 
+  rules)
+    echo "=== 告警规则 + ArgoCD 指标采集 ==="
+    # 幂等：kubectl apply 同一个文件多次结果一致
+    ROOT="$(dirname "$0")"
+
+    # 1) demo-app 自己的告警规则（namespace: demo-app）
+    kubectl --context $CTX apply -f "$ROOT/demo-app/k8s/prometheus-rules.yaml" 2>&1 | tail -3
+
+    # 2) 平台 SLO 规则（namespace: monitoring）
+    #    之前这份文件从来没有被 apply 到集群 —— checkout-api 的 SLO 规则压根不在 Prometheus 里。
+    kubectl --context $CTX apply -f "$ROOT/devops-design/03-implementation/observability/prometheus/slo-rules.yaml" 2>&1 | tail -3
+
+    # 3) ArgoCD 指标采集（Service 在 argocd，ServiceMonitor 在 monitoring）
+    #    没有它，argocd_app_info 在 Prometheus 里一条序列都没有，ArgoCD 两条规则是死规则。
+    kubectl --context $CTX apply -f "$ROOT/devops-design/03-implementation/observability/argocd/argocd-metrics.yaml" 2>&1 | tail -4
+
+    echo "--- 等待 Prometheus 加载规则 ---"
+    sleep 25
+    echo "--- 关键规则状态（inactive = 条件未满足；firing = 已告警）---"
+    for r in DemoAppDown DemoAppHighErrorRate DemoAppHighLatency \
+             CheckoutAPIAvailabilityBurnRateFast CheckoutAPILatencyP99BurnRateFast \
+             ArgoCDAppDegraded ArgoCDAppSyncFailed PrometheusDown; do
+      ST=$(curl -s "http://127.0.0.1:30090/api/v1/rules" \
+           | tr '{' '\n' | grep "\"name\":\"$r\"" \
+           | grep -o '"state":"[a-z]*"' | head -1 | sed 's/.*:"//; s/"//')
+      printf '  %-38s %s\n' "$r" "${ST:-<未加载>}"
+    done
+    ;;
+
   loki)
     echo "=== Loki ==="
     helm upgrade --install loki grafana/loki \
@@ -115,6 +144,6 @@ case "$STEP" in
     ;;
 
   *)
-    echo "用法: $0 {sealed|prom|prom-status|adapter|loki|argocd|status}"
+    echo "用法: $0 {sealed|prom|prom-status|adapter|rules|loki|argocd|status}"
     ;;
 esac
